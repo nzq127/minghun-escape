@@ -8,6 +8,7 @@ export class HandCandle {
   private flameMat: THREE.MeshBasicMaterial;
   readonly light: THREE.PointLight;
   threatLevel = 0;
+  private lit = true;
   private readonly warmFlame = new THREE.Color(0xffb347);
   private readonly coldFlame = new THREE.Color(0x74c8d8);
   private readonly warmLight = new THREE.Color(0xffb066);
@@ -40,6 +41,14 @@ export class HandCandle {
     this.threatLevel = level;
   }
 
+  setLit(lit: boolean): void {
+    this.lit = lit;
+  }
+
+  setHeld(held: boolean): void {
+    this.group.visible = held;
+  }
+
   update(elapsed: number, running: boolean, day: number): void {
     const amp = config.candle.flickerAmplitude * (running ? 1.8 : 1);
     const t = THREE.MathUtils.clamp(this.threatLevel, 0, 1);
@@ -57,8 +66,9 @@ export class HandCandle {
     this.flame.position.x = n1 * amp * 0.02;
     const dim = 1 - t * (1 - config.audio.threatDim);
     const boost = day === 1 ? config.dayOne.candleBoost : 1;
+    this.flame.visible = this.lit;
     this.light.distance = config.candle.radius * Math.pow(config.candle.dayDecay, day - 1) * (day === 1 ? boost : 1);
-    this.light.intensity = config.candle.intensity * boost * (1 + n1 * amp * 0.5) * dim;
+    this.light.intensity = this.lit ? config.candle.intensity * boost * (1 + n1 * amp * 0.5) * dim : 0;
     this.light.position.x = n1 * amp * 0.03;
     this.light.position.y = 0.42 + n2 * amp * 0.02;
     this.flameMat.color.copy(this.warmFlame).lerp(this.coldFlame, t * 0.85);

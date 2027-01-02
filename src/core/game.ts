@@ -14,7 +14,7 @@ import { Interact } from '../systems/interact';
 import { Inventory } from '../systems/inventory';
 import { DaySystem } from '../systems/days';
 import { Puzzles } from '../systems/puzzles';
-import { ITEM_DEFS, CLUE_TEXTS, CLUE_ENDING } from '../entities/items';
+import { ITEM_DEFS, CLUE_TEXTS, CLUE_ENDING, HOTBAR_ITEM_IDS } from '../entities/items';
 import { HandCandle } from '../entities/handcandle';
 import { HidingMask } from '../entities/hidingmask';
 import { Minimap } from '../ui/minimap';
@@ -64,6 +64,7 @@ export class Game {
   private ctx!: PropCtx;
   private checkResult!: CheckResult;
   private handCandle!: HandCandle;
+  private candleLit = false;
   private minimap!: Minimap;
   private settings!: SettingsPanel;
   private minimapEnabled = true;
@@ -167,6 +168,7 @@ export class Game {
     this.lighting = new Lighting(this.scene, mansion.lightAnchors);
     this.handCandle = new HandCandle(mansion.ctx.m);
     this.camera.add(this.handCandle.group);
+    this.handCandle.setHeld(false);
     this.hidingMask = new HidingMask(mansion.ctx.m);
     this.camera.add(this.hidingMask.group);
 
@@ -407,6 +409,7 @@ export class Game {
           this.discoveredRooms.add(room.id);
         }
         this.handCandle.update(this.elapsed, this.player.running, this.days.day);
+        this.updateHotbar();
 
         const hidden = this.hiding.active !== null;
         if (hidden) {
@@ -806,62 +809,74 @@ export class Game {
       );
     } else {
       this.inventory.add(def.id, def.name, def.usable);
-      this.hud.toast(`获得：${def.name}`, config.items.toastMs);
+      if (def.id === 'candle') {
+        this.handCandle.setHeld(true);
+        this.handCandle.setLit(false);
+        this.hud.toast('获得油烛——按 [1] 点亮或熄灭。', config.items.toastMs);
+      } else {
+        this.hud.toast(`获得：${def.name}`, config.items.toastMs);
+      }
     }
     this.refreshCluePanel();
   }
 
+  private updateHotbar(): void {
+    const states = HOTBAR_ITEM_IDS.map((id) => {
+      const def = ITEM_DEFS.find((d) => d.id === id);
+      const owned = this.inventory.has(id);
+      return {
+        name: def?.name ?? id,
+        owned,
+        lit: id === 'candle' ? owned && this.candleLit : undefined,
+      };
+    });
+    this.hud.setHotbar(states);
+  }
+
   private useSlot(n: number): void {
     if (this.state !== 'playing' && this.state !== 'inspect') return;
+    const id = HOTBAR_ITEM_IDS[n - 1];
+    if (!id) return;
+    if (!this.inventory.has(id)) return;
+    if (id === 'candle') {
+      this.candleLit = !this.candleLit;
+      this.handCandle.setLit(this.candleLit);
+      this.hud.toast(this.candleLit ? '你点亮了油烛。' : '你熄了油烛。', config.items.toastMs);
+      this.updateHotbar();
+      return;
+    }
     if (this.netMode === 'client') {
-      const slot = this.inventory.slots[n - 1];
-      if (!slot) return;
-      if (slot.id === 'red_veil') {
+      if (id === 'red_veil') {
         this.veilUntil.set(this.myId, this.elapsed + config.items.veilDuration);
       }
       this.session?.sendGame({
         v: PROTOCOL_VERSION,
         t: 'act',
         act: 'use',
-        item: slot.id,
+        item: id,
         x: this.player.position.x,
         z: this.player.position.z,
       });
       return;
     }
-    const slot = this.inventory.slots[n - 1];
-    if (!slot) return;
-    if (!slot.usable) {
-      this.hud.toast(`${slot.name}无法这样使用。`, config.items.toastMs);
-      return;
-    }
-    if (slot.id === 'red_veil') {
+    if (id === 'red_veil') {
       this.veilUntil.set(this.myId, this.elapsed + config.items.veilDuration);
       this.hud.toast('你披上红盖头。步履迟缓——此刻无法奔跑。', config.items.toastMs);
-      this.inventory.remove(slot.id);
+      this.inventory.remove(id);
       this.refreshCluePanel();
       return;
     }
     const dir = new THREE.Vector3();
     this.camera.getWorldDirection(dir);
-    const msg = this.puzzles.useItem(
-      slot.id,
-      this.player.position.x,
-      this.player.position.z,
-      this.elapsed,
-    );
+    const msg = this.puzzles.useItem(id, this.player.position.x, this.player.position.z, this.elapsed);
     if (msg === null) return;
-    if (slot.id === 'copper_bell') {
+    if (id === 'copper_bell') {
       const d = config.items.bellThrowDistance;
       const lx = this.player.position.x + dir.x * d;
       const lz = this.player.position.z + dir.z * d;
       this.audio.playOnce('bell', new THREE.Vector3(lx, 0.3, lz), 1);
       this.perception.emit(lx, lz, config.bride.hearing.bell, 'bell', this.elapsed, this.player.floor);
-    } else if (
-      slot.id === 'soul_banner' ||
-      slot.id === 'cinnabar_talisman' ||
-      slot.id === 'ink_line'
-    ) {
+    } else if (id === 'soul_banner' || id === 'cinnabar_talisman' || id === 'ink_line') {
       this.perception.emit(
         this.player.position.x,
         this.player.position.z,
@@ -872,7 +887,7 @@ export class Game {
       );
     }
     this.hud.toast(msg, config.items.toastMs);
-    this.inventory.remove(slot.id);
+    this.inventory.remove(id);
     this.refreshCluePanel();
   }
 
@@ -912,7 +927,6 @@ export class Game {
   private refreshCluePanel(): void {
     this.clues.setGoal(this.puzzles.goal);
     this.clues.setClues(this.clueTexts);
-    this.clues.setInventory(this.inventory.slots);
     this.clues.setFragments(this.frags.size, 4, this.frags.size === 4 ? CLUE_ENDING : null);
   }
 

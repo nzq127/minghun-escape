@@ -3,7 +3,7 @@ import { buildMansion } from '../src/scene/mansion';
 import { Puzzles } from '../src/systems/puzzles';
 import { Inventory } from '../src/systems/inventory';
 import { DaySystem } from '../src/systems/days';
-import { CLUE_TEXTS, CLUE_ENDING, ITEM_DEFS } from '../src/entities/items';
+import { CLUE_TEXTS, CLUE_ENDING, ITEM_DEFS, HOTBAR_ITEM_IDS } from '../src/entities/items';
 import {
   ITEM_PLACEMENTS, NICHE_PLACEMENTS, SPAWN,
   ROOMS, STAIR_LINKS, LIGHT_ANCHORS, HIDE_SPOTS, INTERACT_POINTS, DOOR_ANCHORS, FLOOR_Y,
@@ -257,6 +257,24 @@ hmask.hide();
 check('遮罩可全部隐藏', hmask.activeSpotId === null && hmask.group.children.every((c) => !c.visible), 'hide() 后全隐藏');
 check('遮罩距离配置', config.hiding.maskDistance === 0.35, `maskDistance=${config.hiding.maskDistance}`);
 check('躲藏点朝向预置', HIDE_SPOTS.every((s) => typeof s.facing === 'number' && s.facing >= -Math.PI && s.facing <= Math.PI), `${HIDE_SPOTS.length} 个躲藏点 facing 均在 [-π, π]`);
+
+console.log('【回归 17：物品栏 + 油烛物品】');
+const candleDef = ITEM_DEFS.find((d) => d.id === 'candle');
+check('油烛物品存在且可用', !!candleDef && candleDef.usable === true, `candle usable=${candleDef?.usable}`);
+check('物品栏 6 格且顺序正确', HOTBAR_ITEM_IDS.length === 6 && HOTBAR_ITEM_IDS[0] === 'candle' && ['copper_bell', 'soul_banner', 'red_veil', 'cinnabar_talisman', 'ink_line'].every((id) => HOTBAR_ITEM_IDS.includes(id)), `HOTBAR=${HOTBAR_ITEM_IDS.join(',')}`);
+check('物品栏每格均有物品定义', HOTBAR_ITEM_IDS.every((id) => ITEM_DEFS.some((d) => d.id === id)), '6 个 id 全部有定义');
+const candleSpot = ITEM_PLACEMENTS.find((p) => p.itemId === 'candle');
+check('油烛刷点在厢房·甲', !!candleSpot && candleSpot.roomId === 'side_a', `candle@${candleSpot?.roomId}(${candleSpot?.x},${candleSpot?.z})`);
+const hc2 = new HandCandle(build.ctx.m);
+hc2.setLit(true);
+hc2.update(0, false, 3);
+const litI = hc2.light.intensity;
+hc2.setLit(false);
+hc2.update(0, false, 3);
+const unlitI = hc2.light.intensity;
+check('油烛点亮/熄灭生效', litI > 0 && unlitI === 0, `lit=${litI.toFixed(2)} unlit=${unlitI}`);
+hc2.setHeld(false);
+check('油烛未持有时隐藏', hc2.group.visible === false, 'setHeld(false) → group 不可见');
 
 console.log('');
 console.log(failures === 0 ? '回归总结论：全部通过（逻辑层实跑）' : `回归总结论：${failures} 项失败`);

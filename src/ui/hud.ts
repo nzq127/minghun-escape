@@ -1,3 +1,9 @@
+export interface HotbarSlotState {
+  name: string;
+  owned: boolean;
+  lit?: boolean;
+}
+
 export class HUD {
   private root: HTMLElement;
   private zoneEl: HTMLElement;
@@ -13,6 +19,8 @@ export class HUD {
   private barFill: HTMLElement;
   private escapeEl: HTMLElement;
   private codeEl: HTMLElement;
+  private hotbarEl: HTMLElement;
+  private hotbarSlots: HTMLElement[] = [];
   private lastZone = '';
   private toastTimer = 0;
 
@@ -79,6 +87,49 @@ export class HUD {
     this.codeEl.style.cssText =
       'position:fixed;left:50%;top:58%;transform:translateX(-50%);background:rgba(20,12,10,0.92);border:1px solid rgba(216,196,150,0.5);color:#e8d8b8;padding:10px 22px;font-size:18px;letter-spacing:4px;z-index:40;';
     root.appendChild(this.codeEl);
+
+    this.hotbarEl = document.createElement('div');
+    this.hotbarEl.className = 'hotbar hidden';
+    root.appendChild(this.hotbarEl);
+  }
+
+  setHotbar(slots: HotbarSlotState[]): void {
+    while (this.hotbarSlots.length < slots.length) {
+      const el = document.createElement('div');
+      el.className = 'hotbar-slot';
+      const num = document.createElement('span');
+      num.className = 'slot-num';
+      num.textContent = String(this.hotbarSlots.length + 1);
+      const name = document.createElement('span');
+      name.className = 'slot-name';
+      el.appendChild(num);
+      el.appendChild(name);
+      this.hotbarEl.appendChild(el);
+      this.hotbarSlots.push(el);
+    }
+    for (let i = 0; i < this.hotbarSlots.length; i++) {
+      const el = this.hotbarSlots[i];
+      const s = slots[i];
+      if (!s) {
+        el.classList.add('hidden');
+        continue;
+      }
+      el.classList.remove('hidden');
+      if (el.dataset.name !== s.name) {
+        el.dataset.name = s.name;
+        (el.querySelector('.slot-name') as HTMLElement).textContent = s.name;
+      }
+      el.classList.toggle('owned', s.owned);
+      el.classList.toggle('lit', !!s.lit);
+    }
+  }
+
+  showHotbar(): void {
+    this.hotbarEl.classList.remove('hidden');
+  }
+
+  hideHotbar(): void {
+    this.hotbarEl.classList.add('hidden');
   }
 
   setCodeHint(text: string | null): void {
@@ -96,6 +147,7 @@ export class HUD {
     this.zoneEl.classList.remove('hidden');
     this.dayEl.classList.remove('hidden');
     this.crosshairEl.classList.remove('hidden');
+    this.hotbarEl.classList.remove('hidden');
   }
 
   hide(): void {
@@ -110,6 +162,7 @@ export class HUD {
     this.fadeEl.classList.add('hidden');
     this.fadeEl.style.opacity = '0';
     this.escapeEl.classList.add('hidden');
+    this.hotbarEl.classList.add('hidden');
   }
 
   setStamina(ratio: number): void {

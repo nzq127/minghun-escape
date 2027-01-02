@@ -226,6 +226,7 @@ export const INTERACT_POINTS: InteractPoint[] = [
 
 export const ITEM_PLACEMENTS: ItemPlacement[] = [
   { itemId: 'diary', x: 13.0, y: 0.03, z: -2.8, rotY: 0.6, roomId: 'side_a' },
+  { itemId: 'candle', x: 11.0, y: 0.03, z: -2.0, rotY: 0, roomId: 'side_a' },
   { itemId: 'joy_cake', x: 12.35, y: 0.96, z: 6.2, roomId: 'side_b' },
   { itemId: 'paper_money', x: 2.9, y: 0.03, z: -1.0, rotY: 0.9, roomId: 'courtyard' },
   { itemId: 'ledger', x: -12.3, y: 0.96, z: 13.4, rotY: -0.4, roomId: 'zha_shop' },

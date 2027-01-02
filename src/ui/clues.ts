@@ -4,7 +4,6 @@ export class CluesPanel {
   private root: HTMLElement;
   private goalEl: HTMLElement;
   private listEl: HTMLElement;
-  private invEl: HTMLElement;
   private fragEl: HTMLElement;
   private sketchEl: HTMLCanvasElement;
   private sctx: CanvasRenderingContext2D;
@@ -17,15 +16,12 @@ export class CluesPanel {
       <div class="clues-goal"></div>
       <canvas class="clues-sketch" width="240" height="170"></canvas>
       <div class="clues-list"></div>
-      <div class="clues-inv-title">物品 <span class="clues-inv-hint">（按数字键使用）</span></div>
-      <div class="clues-inv"></div>
       <div class="clues-frag"></div>
-      <div class="clues-hint">按 Tab 关闭</div>
+      <div class="clues-hint">按 Tab 关闭 · 物品见屏幕下方物品栏</div>
     `;
     root.appendChild(this.root);
     this.goalEl = this.root.querySelector('.clues-goal') as HTMLElement;
     this.listEl = this.root.querySelector('.clues-list') as HTMLElement;
-    this.invEl = this.root.querySelector('.clues-inv') as HTMLElement;
     this.fragEl = this.root.querySelector('.clues-frag') as HTMLElement;
     this.sketchEl = this.root.querySelector('.clues-sketch') as HTMLCanvasElement;
     this.sctx = this.sketchEl.getContext('2d')!;
@@ -136,13 +132,5 @@ export class CluesPanel {
     this.listEl.innerHTML = clues.length
       ? clues.map((c) => `<div class="clue-item">${c}</div>`).join('')
       : '<div class="clue-item empty">尚无线索。搜刮深宅，留意字条。</div>';
-  }
-
-  setInventory(slots: { name: string; usable: boolean }[]): void {
-    this.invEl.innerHTML = slots.length
-      ? slots
-          .map((s, i) => `<div class="inv-item">[${i + 1}] ${s.name}${s.usable ? ' · 可用' : ''}</div>`)
-          .join('')
-      : '<div class="inv-item empty">（空）</div>';
   }
 }

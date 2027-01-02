@@ -105,6 +105,30 @@
         background: rgba(6,5,9,0.82);
         pointer-events: none;
       }
+      .hotbar {
+        position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+        display: flex; gap: 8px; pointer-events: none;
+      }
+      .hotbar-slot {
+        width: 58px; height: 58px; border: 1px solid #4a3434; border-radius: 6px;
+        background: rgba(10,8,12,0.7); position: relative;
+        display: flex; align-items: center; justify-content: center;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+      .hotbar-slot .slot-num {
+        position: absolute; top: 2px; left: 5px; font-size: 11px; color: #7a6a52;
+      }
+      .hotbar-slot .slot-name {
+        font-size: 13px; color: #5a4a3a; letter-spacing: 1px; text-align: center; padding: 0 3px;
+      }
+      .hotbar-slot.owned { border-color: #a84a4a; background: rgba(44,18,20,0.82); }
+      .hotbar-slot.owned .slot-name { color: #e8dcc8; }
+      .hotbar-slot.owned .slot-num { color: #c9a86a; }
+      .hotbar-slot.lit {
+        border-color: #e0a050;
+        box-shadow: 0 0 14px rgba(255,170,80,0.6), inset 0 0 8px rgba(255,170,80,0.25);
+      }
+      .hotbar-slot.lit .slot-name { color: #ffcf7a; }
       .clues {
         position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
         width: 620px; max-width: 92vw; max-height: 84vh; overflow-y: auto;
@@ -117,10 +141,6 @@
       .clues-list { display: flex; flex-direction: column; gap: 9px; margin-bottom: 16px; }
       .clue-item { color: #cfc2a8; font-size: 15.5px; line-height: 1.65; background: rgba(60,40,30,0.25); padding: 10px 12px; border-radius: 4px; }
       .clue-item.empty { color: #8a7a62; }
-      .clues-inv-title { color: #b8a888; font-size: 16px; letter-spacing: 2px; margin-bottom: 8px; }
-      .clues-inv-hint { color: #7a6a52; font-size: 13px; }
-      .inv-item { color: #cfc2a8; font-size: 15.5px; padding: 5px 2px; }
-      .inv-item.empty { color: #8a7a62; }
       .clues-hint { margin-top: 14px; color: #7a6a52; font-size: 13px; letter-spacing: 2px; }
       .lobby { gap: 14px; }
       .lobby-status { color: #b8a888; font-size: 13px; letter-spacing: 2px; min-height: 18px; }

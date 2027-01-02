@@ -176,6 +176,23 @@ export const ITEM_DEFS: ItemDef[] = [
     },
   },
   {
+    id: 'candle', name: '油烛', kind: 'tool', usable: true,
+    desc: '一支可照明的油烛。拾于厢房·甲，按对应数字键点亮或熄灭。',
+    build: (m) => {
+      const g = new THREE.Group();
+      const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 0.025, 10), m.bronze);
+      dish.position.y = 0.012;
+      g.add(dish);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.16, 10), m.redWax);
+      body.position.y = 0.1;
+      g.add(body);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.06, 8), m.flame);
+      flame.position.y = 0.21;
+      g.add(flame);
+      return g;
+    },
+  },
+  {
     id: 'realgar', name: '雄黄粉', kind: 'tool', usable: false,
     desc: '雄黄粉。撒于祠堂门槛，方可触碰柜中阴婚契。',
     build: (m) => {
@@ -228,6 +245,15 @@ export const ITEM_DEFS: ItemDef[] = [
       return g;
     },
   },
+];
+
+export const HOTBAR_ITEM_IDS: string[] = [
+  'candle',
+  'copper_bell',
+  'soul_banner',
+  'red_veil',
+  'cinnabar_talisman',
+  'ink_line',
 ];
 
 export const CLUE_TEXTS: Record<string, string> = {

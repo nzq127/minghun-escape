@@ -255,17 +255,18 @@ export interface HideSpot {
   eyeHeight: number;
   roomId: string;
   requireCrouch: boolean;
+  facing: number;
   level?: FloorId;
 }
 
 export const HIDE_SPOTS: HideSpot[] = [
-  { id: 'bed_a', label: '床底', x: 14.6, z: -4.6, eyeHeight: 0.35, roomId: 'side_a', requireCrouch: true },
-  { id: 'ward_a', label: '衣柜', x: 9.5, z: -5.45, eyeHeight: 1.2, roomId: 'side_a', requireCrouch: false },
-  { id: 'ward_b', label: '衣柜', x: 12, z: 9.45, eyeHeight: 1.2, roomId: 'side_b', requireCrouch: false },
-  { id: 'paper_pile', label: '纸扎堆后', x: -16.9, z: 11.0, eyeHeight: 0.5, roomId: 'zha_shop', requireCrouch: true },
-  { id: 'tablet_shelf', label: '牌位架后', x: -17.2, z: -1.7, eyeHeight: 0.5, roomId: 'ling_tang', requireCrouch: true },
-  { id: 'coffin_c', label: '棺形纸扎箱后', x: -11.5, z: -1.7, eyeHeight: 0.5, roomId: 'cellar', requireCrouch: true, level: 'cellar' },
-  { id: 'jar_c', label: '储物坛后', x: -16.0, z: -1.6, eyeHeight: 0.95, roomId: 'cellar', requireCrouch: false, level: 'cellar' },
+  { id: 'bed_a', label: '床底', x: 14.6, z: -4.6, eyeHeight: 0.35, roomId: 'side_a', requireCrouch: true, facing: Math.PI / 2 },
+  { id: 'ward_a', label: '衣柜', x: 9.5, z: -5.45, eyeHeight: 1.2, roomId: 'side_a', requireCrouch: false, facing: Math.PI },
+  { id: 'ward_b', label: '衣柜', x: 12, z: 9.45, eyeHeight: 1.2, roomId: 'side_b', requireCrouch: false, facing: 0 },
+  { id: 'paper_pile', label: '纸扎堆后', x: -16.9, z: 11.0, eyeHeight: 0.5, roomId: 'zha_shop', requireCrouch: true, facing: -Math.PI / 2 },
+  { id: 'tablet_shelf', label: '牌位架后', x: -17.2, z: -1.7, eyeHeight: 0.5, roomId: 'ling_tang', requireCrouch: true, facing: -Math.PI / 2 },
+  { id: 'coffin_c', label: '棺形纸扎箱后', x: -11.5, z: -1.7, eyeHeight: 0.5, roomId: 'cellar', requireCrouch: true, level: 'cellar', facing: Math.PI / 2 },
+  { id: 'jar_c', label: '储物坛后', x: -16.0, z: -1.6, eyeHeight: 0.95, roomId: 'cellar', requireCrouch: false, level: 'cellar', facing: -Math.PI / 2 },
 ];
 
 export const LIGHT_ANCHORS: LightAnchor[] = [

@@ -110,6 +110,7 @@ export const config = {
     searchSenseRadius: 2.6,
     directSenseRadius: 1.3,
     enterReach: 1.8,
+    maskDistance: 0.35,
   },
   barring: {
     breakTime: 4,

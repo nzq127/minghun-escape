@@ -16,6 +16,7 @@ import { DaySystem } from '../systems/days';
 import { Puzzles } from '../systems/puzzles';
 import { ITEM_DEFS, CLUE_TEXTS, CLUE_ENDING } from '../entities/items';
 import { HandCandle } from '../entities/handcandle';
+import { HidingMask } from '../entities/hidingmask';
 import { Minimap } from '../ui/minimap';
 import { SettingsPanel } from '../ui/settings';
 import {
@@ -49,6 +50,7 @@ export class Game {
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
+  private hidingMask!: HidingMask;
   private input!: Input;
   private player!: Player;
   private screens!: Screens;
@@ -165,6 +167,8 @@ export class Game {
     this.lighting = new Lighting(this.scene, mansion.lightAnchors);
     this.handCandle = new HandCandle(mansion.ctx.m);
     this.camera.add(this.handCandle.group);
+    this.hidingMask = new HidingMask(mansion.ctx.m);
+    this.camera.add(this.hidingMask.group);
 
     this.puzzles = new Puzzles(mansion.ctx, mansion.refs.gate, mansion.refs.cabinetDoor);
     this.puzzles.onCabinetOpen = () => {
@@ -368,6 +372,7 @@ export class Game {
             this.stairTarget = null;
             if (t) {
               this.hiding.exit();
+              this.hidingMask.hide();
               this.player.clearHidden();
               this.player.floor = t.level;
               this.player.position.set(t.x, 0, t.z);
@@ -628,6 +633,7 @@ export class Game {
       if (this.hiding.active) {
         this.session?.sendGame({ v: PROTOCOL_VERSION, t: 'act', act: 'unhide' });
         this.hiding.exit();
+        this.hidingMask.hide();
         this.player.clearHidden();
         this.hud.setHeart(null);
         this.hud.setHideHint(null);
@@ -641,6 +647,7 @@ export class Game {
     if (this.hiding.active) {
       const spot = this.hiding.active;
       this.hiding.exit();
+      this.hidingMask.hide();
       this.player.clearHidden();
       const room = ROOMS.find((r) => r.id === spot.roomId);
       if (room) {
@@ -678,6 +685,9 @@ export class Game {
         return;
       }
       this.hiding.enter(spot);
+      this.hidingMask.show(spot.id);
+      this.player.yaw = spot.facing;
+      this.player.pitch = 0;
       this.player.floor = spot.level ?? 'ground';
       this.player.setHidden(spot.eyeHeight);
       this.hud.toast(`你躲进了${spot.label}。按住 Space 屏息。`, config.items.toastMs);
@@ -1003,12 +1013,14 @@ export class Game {
   }
 
   private advanceDay(slept: boolean): void {
-    if (!this.days.nextDay()) {
+    const ok = this.days.nextDay();
+    this.hiding.exit();
+    this.hidingMask.hide();
+    this.player.clearHidden();
+    if (!ok) {
       this.lose();
       return;
     }
-    this.hiding.exit();
-    this.player.clearHidden();
     this.player.position.set(SPAWN.x, 0, SPAWN.z);
     this.player.yaw = SPAWN.yaw;
     this.player.pitch = 0;
@@ -1551,6 +1563,9 @@ export class Game {
     if (d > config.hiding.enterReach + 0.6) return;
     if (actorId === this.myId) {
       this.hiding.enter(spot);
+      this.hidingMask.show(spot.id);
+      this.player.yaw = spot.facing;
+      this.player.pitch = 0;
       this.player.setHidden(spot.eyeHeight);
       this.hud.toast(`你躲进了${spot.label}。按住 Space 屏息。`, config.items.toastMs);
     } else {
@@ -1562,6 +1577,7 @@ export class Game {
     if (actorId === this.myId) {
       if (this.hiding.active) {
         this.hiding.exit();
+        this.hidingMask.hide();
         this.player.clearHidden();
         this.hud.setHeart(null);
         this.hud.setHideHint(null);
@@ -1617,6 +1633,7 @@ export class Game {
 
   private resetLocalToSpawn(): void {
     this.hiding.exit();
+    this.hidingMask.hide();
     this.player.clearHidden();
     this.player.position.set(SPAWN.x, 0, SPAWN.z);
     this.player.yaw = SPAWN.yaw;

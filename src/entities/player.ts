@@ -37,6 +37,15 @@ export class Player implements MoveState {
   }
 
   update(dt: number, input: Input, opts?: { speedFactor?: number; noRun?: boolean }): void {
+    this.crouching = input.keys.has('KeyC');
+
+    if (this.hidden) {
+      input.consumeMouse();
+      this.eyeY += (this.hiddenEye - this.eyeY) * Math.min(1, dt * 10);
+      this.applyToCamera(0);
+      return;
+    }
+
     const [mx, my] = input.consumeMouse();
     this.yaw -= mx * config.player.mouseSensitivity;
     this.pitch = THREE.MathUtils.clamp(
@@ -44,14 +53,6 @@ export class Player implements MoveState {
       -config.player.pitchLimit,
       config.player.pitchLimit,
     );
-
-    this.crouching = input.keys.has('KeyC');
-
-    if (this.hidden) {
-      this.eyeY += (this.hiddenEye - this.eyeY) * Math.min(1, dt * 10);
-      this.applyToCamera(0);
-      return;
-    }
 
     const intent: MoveIntent = {
       fwd: (input.keys.has('KeyW') ? 1 : 0) - (input.keys.has('KeyS') ? 1 : 0),

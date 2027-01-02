@@ -12,6 +12,7 @@ import { NavGraph, PATROL_ROUTES } from '../src/ai/waypoints';
 import { Perception } from '../src/ai/perception';
 import { Bride } from '../src/entities/bride';
 import { HandCandle } from '../src/entities/handcandle';
+import { HidingMask } from '../src/entities/hidingmask';
 import { Barring } from '../src/systems/barring';
 import { config } from '../src/config';
 import { collideCircle } from '../src/scene/collision';
@@ -243,6 +244,19 @@ const circleOverlaps = (s: { x: number; z: number; level?: string }): boolean =>
     s.x + 0.32 > b.minX && s.x - 0.32 < b.maxX && s.z + 0.32 > b.minZ && s.z - 0.32 < b.maxZ);
 check('新躲藏点不与墙/道具碰撞体重叠', !circleOverlaps(pileSpot) && !circleOverlaps(shelfSpot), `paper_pile(${pileSpot.x},${pileSpot.z})、tablet_shelf(${shelfSpot.x},${shelfSpot.z}) 均无重叠`);
 check('楼层高度配置', FLOOR_Y.cellar === -3.6 && FLOOR_Y.attic === 3.6 && FLOOR_Y.ground === 0, `ground=0 cellar=${FLOOR_Y.cellar} attic=${FLOOR_Y.attic}（相机按楼层叠加）`);
+
+console.log('【回归 16：躲藏点专属视角遮罩】');
+const hmask = new HidingMask(build.ctx.m);
+check('遮罩覆盖全部躲藏点', HIDE_SPOTS.every((s) => hmask.has(s.id)) && hmask.activeSpotId === null, `${HIDE_SPOTS.length} 个躲藏点全覆盖，初始均隐藏`);
+hmask.show('ward_a');
+const hmaskVisible = hmask.group.children.filter((c) => c.visible).length;
+check('遮罩显示互斥', hmask.activeSpotId === 'ward_a' && hmaskVisible === 1, `show(ward_a) 后可见分组=${hmaskVisible}`);
+hmask.show('paper_pile');
+check('遮罩切换', hmask.activeSpotId === 'paper_pile' && hmask.group.children.filter((c) => c.visible).length === 1, '切换后仅 paper_pile 可见');
+hmask.hide();
+check('遮罩可全部隐藏', hmask.activeSpotId === null && hmask.group.children.every((c) => !c.visible), 'hide() 后全隐藏');
+check('遮罩距离配置', config.hiding.maskDistance === 0.35, `maskDistance=${config.hiding.maskDistance}`);
+check('躲藏点朝向预置', HIDE_SPOTS.every((s) => typeof s.facing === 'number' && s.facing >= -Math.PI && s.facing <= Math.PI), `${HIDE_SPOTS.length} 个躲藏点 facing 均在 [-π, π]`);
 
 console.log('');
 console.log(failures === 0 ? '回归总结论：全部通过（逻辑层实跑）' : `回归总结论：${failures} 项失败`);

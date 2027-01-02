@@ -10,6 +10,7 @@ export interface PuzzleState {
   lockRevealed: boolean;
   cabinetOpen: boolean;
   contractBurned: boolean;
+  thresholdPurified: boolean;
 }
 
 interface DoorBarrier {
@@ -27,6 +28,7 @@ export class Puzzles {
     lockRevealed: false,
     cabinetOpen: false,
     contractBurned: false,
+    thresholdPurified: false,
   };
   doorBarriers: DoorBarrier[] = [];
   bannerPoint: { x: number; z: number; until: number } | null = null;
@@ -47,10 +49,19 @@ export class Puzzles {
   get goal(): string {
     const s = this.state;
     if (s.contractBurned) return '阴婚契已焚。直奔大门，逃出深宅';
+    if (s.cabinetOpen && !s.thresholdPurified) return '取雄黄粉撒于祠堂门槛，方可取柜中阴婚契';
     if (s.cabinetOpen) return '把阴婚契投入灵堂火盆焚化';
     if (s.lockRevealed) return '寻找钥匙，开启祠堂东壁的木柜';
     if (s.ritualDone) return '按日记所示，去纸扎铺的纸扎堆中寻找钥匙';
     return '探索深宅，寻找破局之法';
+  }
+
+  sprinkleRealgar(has: (id: string) => boolean): string {
+    const s = this.state;
+    if (s.thresholdPurified) return '门槛已撒过雄黄。';
+    if (!has('realgar')) return '门槛上似有灼人之气——需雄黄粉撒净方能触碰柜中之物。';
+    s.thresholdPurified = true;
+    return '你把雄黄粉撒上门槛。焦灼之气散了——柜中阴婚契可取了。';
   }
 
   interact(id: string, has: (id: string) => boolean): string {

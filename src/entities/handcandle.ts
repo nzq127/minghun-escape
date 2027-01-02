@@ -6,7 +6,7 @@ export class HandCandle {
   readonly group = new THREE.Group();
   private flame: THREE.Mesh;
   private flameMat: THREE.MeshBasicMaterial;
-  private light: THREE.PointLight;
+  readonly light: THREE.PointLight;
   threatLevel = 0;
   private readonly warmFlame = new THREE.Color(0xffb347);
   private readonly coldFlame = new THREE.Color(0x74c8d8);
@@ -56,8 +56,9 @@ export class HandCandle {
     this.flame.rotation.z = n1 * amp * 0.35;
     this.flame.position.x = n1 * amp * 0.02;
     const dim = 1 - t * (1 - config.audio.threatDim);
-    this.light.distance = config.candle.radius * Math.pow(config.candle.dayDecay, day - 1);
-    this.light.intensity = config.candle.intensity * (1 + n1 * amp * 0.5) * dim;
+    const boost = day === 1 ? config.dayOne.candleBoost : 1;
+    this.light.distance = config.candle.radius * Math.pow(config.candle.dayDecay, day - 1) * (day === 1 ? boost : 1);
+    this.light.intensity = config.candle.intensity * boost * (1 + n1 * amp * 0.5) * dim;
     this.light.position.x = n1 * amp * 0.03;
     this.light.position.y = 0.42 + n2 * amp * 0.02;
     this.flameMat.color.copy(this.warmFlame).lerp(this.coldFlame, t * 0.85);

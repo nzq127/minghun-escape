@@ -2,13 +2,17 @@ import * as THREE from 'three';
 import * as P from './props';
 import type { PropCtx, GateRef } from './props';
 import type { Box } from './collision';
-import { HIDE_SPOTS } from './layout';
+import { HIDE_SPOTS, FLOOR_Y } from './layout';
 
 export interface PropRefs {
   gate: GateRef;
   cabinetDoor: { mesh: THREE.Mesh; collider: Box };
   ritualTable: THREE.Object3D;
   basin: THREE.Object3D;
+  genealogy: THREE.Object3D;
+  storeDoor: { mesh: THREE.Mesh; collider: Box };
+  effigies: THREE.Group[];
+  lattices: THREE.Mesh[];
   hideTargets: { spotId: string; meshes: THREE.Object3D[] }[];
 }
 
@@ -33,11 +37,12 @@ export function placeProps(ctx: PropCtx): PropRefs {
   P.curtain(ctx, -5.2, 1.95, -11.5, 2.6, 2.4);
   P.curtain(ctx, 5.2, 1.95, -11.5, 2.6, 2.4);
 
-  P.tabletShelf(ctx, -17.6, 0, true);
+  const lingShelfMesh = P.tabletShelf(ctx, -17.6, 0, true);
   P.offeringTable(ctx, -16.4, 0, 0.8, 1.8);
   const basin = P.fireBasin(ctx, -13, 0);
-  P.paperFigure(ctx, -9.5, -3.8, 0.4);
-  P.paperFigure(ctx, -9.8, 3.6, -0.7);
+  const effigies: THREE.Group[] = [];
+  effigies.push(P.paperFigure(ctx, -9.5, -3.8, 0.4));
+  effigies.push(P.paperFigure(ctx, -9.8, 3.6, -0.7));
 
   const bedSpot = HIDE_SPOTS.find((s) => s.id === 'bed_a')!;
   const bedMesh = P.bed(ctx, bedSpot.x, bedSpot.z);
@@ -56,7 +61,7 @@ export function placeProps(ctx: PropCtx): PropRefs {
   const wardBSpot = HIDE_SPOTS.find((s) => s.id === 'ward_b')!;
   const wardBMesh = P.wardrobe(ctx, wardBSpot.x, wardBSpot.z);
 
-  P.plaque(ctx, m.genealogy, 2.2, 1.4, 4.5, 2.0, 8.17, false);
+  const genealogyMesh = P.plaque(ctx, m.genealogy, 2.2, 1.4, 4.5, 2.0, 8.17, false);
   const cabX = 7.55;
   const cabZ = 14;
   P.solidBox(ctx, m.gateWood, 0.08, 1.2, 0.8, cabX + 0.26, 0.6, cabZ);
@@ -71,20 +76,47 @@ export function placeProps(ctx: PropCtx): PropRefs {
   P.candle(ctx, 0.7, 0.93, 15.2);
   P.tabletShelf(ctx, -7.6, 14.5, true);
 
-  P.solidBox(ctx, m.woodDark, 0.4, 2.0, 3.0, -17.6, 1.0, 11);
+  const paperPileMesh = P.solidBox(ctx, m.woodDark, 0.4, 2.0, 3.0, -17.6, 1.0, 11);
   P.decoBox(ctx, m.paperWhite, 0.3, 0.4, 0.24, -17.55, 2.2, 10.3, 0.2);
   P.decoBox(ctx, m.paperWhite, 0.3, 0.4, 0.24, -17.55, 2.2, 11.7, -0.3);
-  P.paperFigure(ctx, -16.6, 9.3, 0.5);
-  P.paperFigure(ctx, -16.7, 12.9, -0.8);
+  effigies.push(P.paperFigure(ctx, -16.6, 9.3, 0.5));
+  effigies.push(P.paperFigure(ctx, -16.7, 12.9, -0.8));
   P.offeringTable(ctx, -12, 13.5, 2.4, 1.0);
   P.crate(ctx, -14, 8.4, 0.8);
   P.crate(ctx, -10, 8.5, 1.0);
   P.crate(ctx, -9.5, 13.8, 0.9);
 
-  const screenFrames = P.screen(ctx, -12.46, -9.2);
+  P.screen(ctx, 10.6, 4.2);
 
-  P.latticePanel(ctx, -1.06, 1.1, 6.6, Math.PI / 2 + 0.12);
-  P.latticePanel(ctx, 6.5, 1.1, -1.02, 0.1);
+  const lattices: THREE.Mesh[] = [
+    P.latticePanel(ctx, -1.06, 1.1, 6.6, Math.PI / 2 + 0.12),
+    P.latticePanel(ctx, 6.5, 1.1, -1.02, 0.1),
+  ];
+
+  P.well(ctx, -2.6, 2.6);
+  P.solidBox(ctx, m.stone, 2.2, 2.0, 0.25, 3.4, 1.0, -3.4);
+  P.solidBox(ctx, m.stone, 1.1, 0.85, 1.1, -3.4, 0.425, -3.4);
+
+  ctx.floor = 'cellar';
+  const cy = FLOOR_Y.cellar;
+  const coffin = P.solidBox(ctx, m.woodDark, 2.2, 0.9, 0.8, -11.5, cy + 0.45, -2.5);
+  const jars: THREE.Mesh[] = [];
+  for (const [jx, jz, s] of [[-16.3, -1.5, 1], [-15.7, -1.0, 1.15], [-16.5, -2.2, 0.9]] as [number, number, number][]) {
+    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.34 * s, 0.42 * s, 0.9 * s, 10), m.stone);
+    jar.position.set(jx, cy + 0.45 * s, jz);
+    ctx.scene.add(jar);
+    jars.push(jar);
+  }
+
+  ctx.floor = 'attic';
+  const ay = FLOOR_Y.attic;
+  P.decoBox(ctx, m.redCloth, 1.6, 1.8, 0.06, 10.5, ay + 1.9, -2.5);
+  P.decoBox(ctx, m.woodDark, 1.8, 0.08, 0.08, 10.5, ay + 2.85, -2.5);
+  P.solidBox(ctx, m.woodDark, 0.9, 0.7, 0.9, 14.2, ay + 0.35, 8.2);
+  ctx.floor = 'ground';
+
+  const storeDoorMesh = P.solidBox(ctx, m.gateWood, 1.6, 2.3, 0.1, -2, 1.15, -18);
+  const storeDoorCollider = ctx.boxes[ctx.boxes.length - 1];
 
   const gate = P.mainGate(ctx, 0, 22);
   return {
@@ -92,11 +124,18 @@ export function placeProps(ctx: PropCtx): PropRefs {
     cabinetDoor: { mesh: doorMesh, collider: doorCollider },
     ritualTable,
     basin,
+    genealogy: genealogyMesh,
+    storeDoor: { mesh: storeDoorMesh, collider: storeDoorCollider },
+    effigies,
+    lattices,
     hideTargets: [
       { spotId: 'bed_a', meshes: [bedMesh] },
       { spotId: 'ward_a', meshes: [wardAMesh] },
       { spotId: 'ward_b', meshes: [wardBMesh] },
-      { spotId: 'screen', meshes: screenFrames },
+      { spotId: 'paper_pile', meshes: [paperPileMesh] },
+      { spotId: 'tablet_shelf', meshes: [lingShelfMesh] },
+      { spotId: 'coffin_c', meshes: [coffin] },
+      { spotId: 'jar_c', meshes: jars },
     ],
   };
 }

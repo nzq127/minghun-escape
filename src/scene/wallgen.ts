@@ -1,8 +1,9 @@
 import { config } from '../config.ts';
 import {
   ROOMS, DOOR_ANCHORS, INTERACT_POINTS, ITEM_PLACEMENTS, NICHE_PLACEMENTS,
-  SPAWN, LIGHT_ANCHORS, HIDE_SPOTS, WALL_T,
-  type RoomDef, type SideId, type DoorAnchor,
+  SPAWN, LIGHT_ANCHORS, HIDE_SPOTS, STAIR_LINKS, WALL_T,
+  roomAtFloor,
+  type RoomDef, type SideId, type DoorAnchor, type FloorId,
 } from './layout.ts';
 
 export const SIDES: SideId[] = ['north', 'south', 'east', 'west'];
@@ -12,6 +13,7 @@ export interface WallSpan {
   fixed: number;
   s: number;
   e: number;
+  level: FloorId;
 }
 
 export interface Lintel {
@@ -19,6 +21,7 @@ export interface Lintel {
   fixed: number;
   a: number;
   b: number;
+  level: FloorId;
 }
 
 export interface SideSpan {
@@ -52,9 +55,10 @@ export function generateWalls(): { spans: WallSpan[]; lintels: Lintel[] } {
   const lintelMap = new Map<string, Lintel>();
 
   for (const room of ROOMS) {
+    const level = room.level ?? 'ground';
     for (const side of SIDES) {
       const { dir, fixed, from, to } = sideSpan(room, side);
-      const lineKey = `${dir}:${fixed.toFixed(2)}`;
+      const lineKey = `${level}:${dir}:${fixed.toFixed(2)}`;
       const list = lineMap.get(lineKey) ?? [];
       const openings = room.sides[side]
         .map((id) => DOOR_ANCHORS.find((d) => d.id === id))
@@ -69,8 +73,8 @@ export function generateWalls(): { spans: WallSpan[]; lintels: Lintel[] } {
           list.push([s, op.a]);
         }
         cursor = op.b;
-        const key = `L:${dir}:${fixed.toFixed(2)}:${op.a.toFixed(2)}:${op.b.toFixed(2)}`;
-        if (!lintelMap.has(key)) lintelMap.set(key, { dir, fixed, a: op.a, b: op.b });
+        const key = `L:${level}:${dir}:${fixed.toFixed(2)}:${op.a.toFixed(2)}:${op.b.toFixed(2)}`;
+        if (!lintelMap.has(key)) lintelMap.set(key, { dir, fixed, a: op.a, b: op.b, level });
       }
       if (to > cursor + 1e-6) {
         list.push([cursor, to + WALL_T / 2]);
@@ -81,9 +85,10 @@ export function generateWalls(): { spans: WallSpan[]; lintels: Lintel[] } {
 
   const spans: WallSpan[] = [];
   for (const [key, list] of lineMap) {
-    const sep = key.indexOf(':');
-    const dir = key.slice(0, sep) as 'x' | 'z';
-    const fixed = parseFloat(key.slice(sep + 1));
+    const parts = key.split(':');
+    const level = parts[0] as FloorId;
+    const dir = parts[1] as 'x' | 'z';
+    const fixed = parseFloat(parts[2]);
     list.sort((p, q) => p[0] - q[0]);
     const merged: [number, number][] = [];
     for (const [s, e] of list) {
@@ -91,7 +96,7 @@ export function generateWalls(): { spans: WallSpan[]; lintels: Lintel[] } {
       if (last && s <= last[1] + 1e-6) last[1] = Math.max(last[1], e);
       else merged.push([s, e]);
     }
-    for (const [s, e] of merged) spans.push({ dir, fixed, s, e });
+    for (const [s, e] of merged) spans.push({ dir, fixed, s, e, level });
   }
 
   return { spans, lintels: [...lintelMap.values()] };
@@ -127,8 +132,9 @@ export function selfCheck(): CheckResult {
     let roomOk = true;
     for (const side of SIDES) {
       const { dir, fixed, from, to } = sideSpan(room, side);
+      const level = room.level ?? 'ground';
       const clipped = spans
-        .filter((sp) => sp.dir === dir && Math.abs(sp.fixed - fixed) < 1e-6)
+        .filter((sp) => sp.level === level && sp.dir === dir && Math.abs(sp.fixed - fixed) < 1e-6)
         .map((sp) => [Math.max(sp.s, from), Math.min(sp.e, to)] as [number, number])
         .filter(([s, e]) => e - s > 1e-6)
         .sort((p, q) => p[0] - q[0]);
@@ -172,6 +178,7 @@ export function selfCheck(): CheckResult {
     const o = openingOf(anchor);
     const c = anchor.dir === 'x' ? anchor.x : anchor.z;
     const touching = ROOMS.filter((room) => {
+      if ((room.level ?? 'ground') !== 'ground') return false;
       for (const side of SIDES) {
         const ss = sideSpan(room, side);
         if (ss.dir !== anchor.dir) continue;
@@ -204,6 +211,19 @@ export function selfCheck(): CheckResult {
       adj.get(id)!.push(anchor.rooms[0] === id ? anchor.rooms[1] : anchor.rooms[0]);
     }
   }
+  const stairRooms = new Set<string>();
+  for (const link of STAIR_LINKS) {
+    const g = roomAtFloor(link.ground.x, link.ground.z, 'ground');
+    const o = roomAtFloor(link.other.x, link.other.z, link.other.level);
+    if (g && o) {
+      degree.set(g.id, (degree.get(g.id) ?? 0) + 1);
+      degree.set(o.id, (degree.get(o.id) ?? 0) + 1);
+      adj.get(g.id)!.push(o.id);
+      adj.get(o.id)!.push(g.id);
+      stairRooms.add(g.id);
+      stairRooms.add(o.id);
+    }
+  }
   const visited = new Set<string>();
   const stack = [ROOMS[0].id];
   visited.add(ROOMS[0].id);
@@ -224,7 +244,11 @@ export function selfCheck(): CheckResult {
   }
   for (const room of ROOMS) {
     const d = degree.get(room.id)!;
-    if (room.type === 'porch') {
+    if (stairRooms.has(room.id) && d === 1) {
+      lines.push(`✓ ${room.name}：度数 1（楼梯口袋空间，经楼梯与主宅连通）`);
+    } else if (room.id === 'store_room' && d === 1) {
+      lines.push(`✓ ${room.name}：度数 1（密码口袋空间，经偏门与喜堂连通）`);
+    } else if (room.type === 'porch') {
       if (d === 1) {
         lines.push(`✓ ${room.name}：度数 1（终局例外，唯一出口为大门，不反向连通宅内）`);
       } else {
@@ -247,11 +271,6 @@ export function selfCheck(): CheckResult {
   lines.push(`墙段数量：${spans.length}（每段对应 1 个可见网格与 1 个碰撞体，一一对应）`);
   lines.push(`过梁数量：${lintels.length}（门洞上方可见段，不参与玩家碰撞）`);
 
-  const wallAABBs = spans.map((sp) =>
-    sp.dir === 'x'
-      ? { minX: sp.s, maxX: sp.e, minZ: sp.fixed - WALL_T / 2, maxZ: sp.fixed + WALL_T / 2 }
-      : { minX: sp.fixed - WALL_T / 2, maxX: sp.fixed + WALL_T / 2, minZ: sp.s, maxZ: sp.e },
-  );
   const checkPoint = (label: string, x: number, z: number, roomId: string): void => {
     const room = ROOMS.find((r) => r.id === roomId);
     if (!room) {
@@ -259,12 +278,20 @@ export function selfCheck(): CheckResult {
       lines.push(`✗ ${label}：声明房间 ${roomId} 不存在`);
       return;
     }
+    const level = room.level ?? 'ground';
     const margin = 0.05;
     if (x < room.x1 + margin || x > room.x2 - margin || z < room.z1 + margin || z > room.z2 - margin) {
       ok = false;
       lines.push(`✗ ${label}（${fmt(x)},${fmt(z)}）不在声明房间 ${room.name} 矩形内`);
       return;
     }
+    const wallAABBs = spans
+      .filter((sp) => sp.level === level)
+      .map((sp) =>
+        sp.dir === 'x'
+          ? { minX: sp.s, maxX: sp.e, minZ: sp.fixed - WALL_T / 2, maxZ: sp.fixed + WALL_T / 2 }
+          : { minX: sp.fixed - WALL_T / 2, maxX: sp.fixed + WALL_T / 2, minZ: sp.s, maxZ: sp.e },
+      );
     for (const wb of wallAABBs) {
       const cx = Math.max(wb.minX, Math.min(x, wb.maxX));
       const cz = Math.max(wb.minZ, Math.min(z, wb.maxZ));
@@ -282,9 +309,10 @@ export function selfCheck(): CheckResult {
   for (const it of ITEM_PLACEMENTS) checkPoint(`道具刷点·${it.itemId}`, it.x, it.z, it.roomId);
   for (const it of NICHE_PLACEMENTS) checkPoint(`暗格道具·${it.itemId}`, it.x, it.z, it.roomId);
 
-  const totalLights = LIGHT_ANCHORS.length + 1;
+  const envLights = LIGHT_ANCHORS.filter((a) => !a.noLight).length;
+  const totalLights = envLights + 1;
   if (totalLights <= config.lights.maxPointLights) {
-    lines.push(`✓ 点光源：环境 ${LIGHT_ANCHORS.length} + 手持蜡烛 1 = ${totalLights} ≤ 上限 ${config.lights.maxPointLights}`);
+    lines.push(`✓ 点光源：环境 ${envLights} + 手持蜡烛 1 = ${totalLights} ≤ 上限 ${config.lights.maxPointLights}`);
   } else {
     ok = false;
     lines.push(`✗ 点光源总数 ${totalLights} 超上限 ${config.lights.maxPointLights}`);

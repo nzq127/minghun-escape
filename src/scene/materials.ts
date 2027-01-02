@@ -209,27 +209,34 @@ export function genealogyTexture(seed = 19): THREE.CanvasTexture {
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.strokeStyle = 'rgba(40,30,20,0.8)';
+    ctx.strokeStyle = 'rgba(60,45,30,0.55)';
     ctx.lineWidth = 2;
-    for (let col = 0; col < 8; col++) {
-      const x = 24 + col * 28;
-      ctx.beginPath();
-      ctx.moveTo(x, 16);
-      ctx.lineTo(x, 240);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(35,25,18,0.85)';
-      for (let row = 0; row < 12; row++) {
-        const y = 24 + row * 18 + rnd() * 4;
-        const w = 6 + rnd() * 10;
-        const h = 3 + rnd() * 5;
-        ctx.fillRect(x - w / 2 + (rnd() - 0.5) * 3, y, w, h);
+    ctx.strokeRect(10, 10, 236, 236);
+    const columns: [number, string, number][] = [
+      [206, '吴氏族谱', 26],
+      [160, '八世祖吴弈', 21],
+      [114, '冥婚郑氏小姐', 21],
+      [68, '八月十二礼成', 21],
+    ];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const [x, text, size] of columns) {
+      ctx.font = `${size}px "Microsoft YaHei", "SimSun", "Noto Sans CJK SC", serif`;
+      ctx.fillStyle = size >= 24 ? 'rgba(30,20,14,0.95)' : 'rgba(40,30,20,0.88)';
+      const step = size + 6;
+      for (let i = 0; i < text.length; i++) {
+        ctx.fillText(text[i], x, 30 + i * step);
       }
     }
     ctx.fillStyle = '#a02020';
-    ctx.fillRect(200, 208, 30, 30);
+    ctx.fillRect(18, 196, 34, 34);
     ctx.strokeStyle = '#e8d8b8';
     ctx.lineWidth = 2;
-    ctx.strokeRect(205, 213, 20, 20);
+    ctx.strokeRect(23, 201, 24, 24);
+    ctx.font = '13px "Microsoft YaHei", "SimSun", serif';
+    ctx.fillStyle = '#e8d8b8';
+    ctx.fillText('吴', 35, 207);
+    ctx.fillText('印', 35, 221);
     grain(ctx, 256, rnd, 10);
   });
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { config } from '../config';
 import type { Bride } from '../entities/bride';
 import type { Box } from '../scene/collision';
+import { floorFromY, type FloorId } from '../scene/layout';
 import { NavGraph, PATROL_ROUTES } from './waypoints';
 import type { Perception, PlayerTarget } from './perception';
 
@@ -14,19 +15,21 @@ export interface BrideWorld {
   trapDoors: { id: string; x: number; z: number; until: number }[];
   barredDoors: { id: string; x: number; z: number }[];
   bannerPoint: { x: number; z: number; until: number } | null;
+  guardPoint: { x: number; z: number; until: number } | null;
   now: number;
   day: number;
 }
 
 export interface BrideHooks {
   onCapture: (id: string) => void;
-  onFootstep: (pos: THREE.Vector3) => void;
+  onFootstep: (pos: THREE.Vector3, volume: number) => void;
   onState: (state: BrideState) => void;
 }
 
 export class BrideAI {
   state: BrideState = 'patrol';
   position = new THREE.Vector3(0, 0, 0);
+  floor: FloorId = 'ground';
   facing = new THREE.Vector3(0, 0, 1);
   moving = false;
 
@@ -61,6 +64,7 @@ export class BrideAI {
   reset(): void {
     this.state = 'patrol';
     this.position.set(0, 0, 0);
+    this.floor = 'ground';
     this.facing.set(0, 0, 1);
     this.moving = false;
     this.routeIndex = 0;
@@ -87,13 +91,18 @@ export class BrideAI {
     this.hooks.onState(s);
   }
 
+  private form(day: number): (typeof config.bride.dayForms)[number] {
+    return config.bride.dayForms[day - 1] ?? config.bride.dayForms[config.bride.dayForms.length - 1];
+  }
+
   private speedMul(day: number): number {
-    return 1 + config.bride.dayScaling.speed * (day - 1);
+    const tier = config.difficulty.tiers[config.difficulty.tier];
+    return this.form(day).speedMul * (1 + config.bride.dayScaling.speed * (day - 1)) * tier.speed;
   }
 
   private goTo(pos: THREE.Vector3, blocked: Set<string>): void {
-    const from = this.nav.nearestNode(this.position.x, this.position.z);
-    const to = this.nav.nearestNode(pos.x, pos.z);
+    const from = this.nav.nearestNode(this.position.x, this.position.z, this.floor);
+    const to = this.nav.nearestNode(pos.x, pos.z, this.floor);
     if (from === to) {
       this.path = [];
       this.pathIdx = 0;
@@ -106,7 +115,7 @@ export class BrideAI {
   }
 
   private goToRoom(roomId: string, blocked: Set<string>): boolean {
-    const from = this.nav.nearestNode(this.position.x, this.position.z);
+    const from = this.nav.nearestNode(this.position.x, this.position.z, this.floor);
     const target = `room:${roomId}`;
     if (from === target) {
       this.path = [];
@@ -128,6 +137,10 @@ export class BrideAI {
     const dz = target.z - this.position.z;
     const dist = Math.hypot(dx, dz);
     if (dist <= config.bride.arriveRadius) {
+      if (target.y !== this.position.y) {
+        this.position.y = target.y;
+        this.floor = floorFromY(target.y);
+      }
       if (this.goal) {
         this.goal = null;
         return true;
@@ -173,7 +186,7 @@ export class BrideAI {
 
   private makeSearchPoints(pos: THREE.Vector3): THREE.Vector3[] {
     const pts: THREE.Vector3[] = [];
-    const room = this.nav.roomAt(pos.x, pos.z);
+    const room = this.nav.roomAt(pos.x, pos.z, this.floor);
     if (room) {
       const cx = (room.x1 + room.x2) / 2;
       const cz = (room.z1 + room.z2) / 2;
@@ -192,6 +205,17 @@ export class BrideAI {
   }
 
   private updatePatrol(dt: number, world: BrideWorld): void {
+    const gp = world.guardPoint;
+    if (gp && world.now < gp.until) {
+      const dg = Math.hypot(gp.x - this.position.x, gp.z - this.position.z);
+      if (dg > config.bride.arriveRadius) {
+        this.goTo(new THREE.Vector3(gp.x, 0, gp.z), world.blockedDoors);
+        this.advance(dt, config.bride.chaseSpeed * this.speedMul(world.day));
+        return;
+      }
+      this.moving = false;
+      return;
+    }
     const bp = world.bannerPoint;
     if (bp && world.now < bp.until) {
       const d = Math.hypot(bp.x - this.position.x, bp.z - this.position.z);
@@ -238,8 +262,8 @@ export class BrideAI {
       }
     }
     const tp = this.lastSeenPos;
-    const brideRoom = this.nav.roomAt(this.position.x, this.position.z);
-    const playerRoom = this.nav.roomAt(tp.x, tp.z);
+    const brideRoom = this.nav.roomAt(this.position.x, this.position.z, this.floor);
+    const playerRoom = this.nav.roomAt(tp.x, tp.z, this.floor);
     if (brideRoom && playerRoom && brideRoom.id === playerRoom.id) {
       this.goal = tp.clone();
       this.path = [];
@@ -270,8 +294,9 @@ export class BrideAI {
   }
 
   update(dt: number, world: BrideWorld): void {
+    const traps = this.floor === 'ground' ? world.trapDoors : [];
     if (this.state === 'trapped') {
-      const still = world.trapDoors.some(
+      const still = traps.some(
         (t) => world.now < t.until && Math.hypot(t.x - this.position.x, t.z - this.position.z) < 1.1,
       );
       if (still) {
@@ -280,7 +305,7 @@ export class BrideAI {
       }
       this.beginSearch(this.position, world);
     } else {
-      for (const t of world.trapDoors) {
+      for (const t of traps) {
         if (world.now < t.until && Math.hypot(t.x - this.position.x, t.z - this.position.z) < 0.9) {
           this.setState('trapped');
           this.moving = false;
@@ -289,11 +314,13 @@ export class BrideAI {
       }
     }
 
-    const target = this.perception.scan(this.position, this.facing, world.players, world.boxes, world.day);
+    const form = this.form(world.day);
+    const boxes = world.boxes.filter((b) => (b.level ?? 'ground') === this.floor);
+    const target = this.perception.scan(this.position, this.facing, world.players, boxes, world.day, this.floor);
     if (target) {
       this.lastSeenPos.copy(target.pos);
       this.loseTimer = 0;
-      if (this.state !== 'chase') this.enterChase();
+      if (this.state !== 'chase' && form.canChase) this.enterChase();
     } else if (this.state === 'chase') {
       this.loseTimer += dt;
       if (this.loseTimer >= config.bride.loseSightTime) {
@@ -302,7 +329,7 @@ export class BrideAI {
     }
 
     if (this.state !== 'chase' && this.state !== 'trapped') {
-      const heard = this.perception.hear(this.position, world.day, this.lastHeardTime, world.now);
+      const heard = this.perception.hear(this.position, world.day, this.lastHeardTime, world.now, this.floor);
       if (heard) {
         this.lastHeardTime = heard.time;
         this.enterAlert(new THREE.Vector3(heard.x, 0, heard.z), world);
@@ -311,6 +338,7 @@ export class BrideAI {
 
     for (const p of world.players) {
       if (p.hidden) continue;
+      if (p.level !== this.floor) continue;
       const distP = Math.hypot(p.pos.x - this.position.x, p.pos.z - this.position.z);
       if (distP <= config.bride.captureDist) {
         this.bride.liftVeil();
@@ -320,7 +348,8 @@ export class BrideAI {
       }
     }
 
-    const nearBar = world.barredDoors.some(
+    const bars = this.floor === 'ground' ? world.barredDoors : [];
+    const nearBar = bars.some(
       (b) => Math.hypot(b.x - this.position.x, b.z - this.position.z) < config.barring.breakRadius,
     );
     if (nearBar) {
@@ -348,7 +377,7 @@ export class BrideAI {
       this.stepTimer += dt;
       if (this.stepTimer >= config.bride.stepInterval) {
         this.stepTimer = 0;
-        this.hooks.onFootstep(this.position.clone());
+        this.hooks.onFootstep(this.position.clone(), this.form(world.day).footstepVolume);
       }
     } else {
       this.stepTimer = 0;

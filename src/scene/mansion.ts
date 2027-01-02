@@ -5,7 +5,7 @@ import { placeProps, type PropRefs } from './decor';
 import type { Box } from './collision';
 import { generateWalls, type WallSpan } from './wallgen';
 import {
-  ROOMS, LIGHT_ANCHORS, WALL_H, WALL_T, DOOR_H,
+  ROOMS, LIGHT_ANCHORS, WALL_H, WALL_T, DOOR_H, FLOOR_Y,
   type LightAnchor,
 } from './layout';
 
@@ -25,46 +25,98 @@ export function buildMansion(scene: THREE.Scene): MansionBuild {
   const { spans, lintels } = generateWalls();
 
   for (const sp of spans) {
+    const baseY = FLOOR_Y[sp.level];
     if (sp.dir === 'x') {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(sp.e - sp.s, WALL_H, WALL_T), m.plaster);
-      mesh.position.set((sp.s + sp.e) / 2, WALL_H / 2, sp.fixed);
+      mesh.position.set((sp.s + sp.e) / 2, baseY + WALL_H / 2, sp.fixed);
       scene.add(mesh);
-      boxes.push({ minX: sp.s, maxX: sp.e, minZ: sp.fixed - WALL_T / 2, maxZ: sp.fixed + WALL_T / 2 });
+      boxes.push({
+        minX: sp.s, maxX: sp.e, minZ: sp.fixed - WALL_T / 2, maxZ: sp.fixed + WALL_T / 2,
+        level: sp.level,
+      });
     } else {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, sp.e - sp.s), m.plaster);
-      mesh.position.set(sp.fixed, WALL_H / 2, (sp.s + sp.e) / 2);
+      mesh.position.set(sp.fixed, baseY + WALL_H / 2, (sp.s + sp.e) / 2);
       scene.add(mesh);
-      boxes.push({ minX: sp.fixed - WALL_T / 2, maxX: sp.fixed + WALL_T / 2, minZ: sp.s, maxZ: sp.e });
+      boxes.push({
+        minX: sp.fixed - WALL_T / 2, maxX: sp.fixed + WALL_T / 2, minZ: sp.s, maxZ: sp.e,
+        level: sp.level,
+      });
     }
   }
 
   for (const l of lintels) {
+    const baseY = FLOOR_Y[l.level];
     const lw = l.b - l.a + 0.3;
     const lh = WALL_H - DOOR_H;
     if (l.dir === 'x') {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(lw, lh, WALL_T), m.woodDark);
-      mesh.position.set((l.a + l.b) / 2, DOOR_H + lh / 2, l.fixed);
+      mesh.position.set((l.a + l.b) / 2, baseY + DOOR_H + lh / 2, l.fixed);
       scene.add(mesh);
     } else {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, lh, lw), m.woodDark);
-      mesh.position.set(l.fixed, DOOR_H + lh / 2, (l.a + l.b) / 2);
+      mesh.position.set(l.fixed, baseY + DOOR_H + lh / 2, (l.a + l.b) / 2);
       scene.add(mesh);
     }
   }
 
   for (const r of ROOMS) {
+    const level = r.level ?? 'ground';
     const w = r.x2 - r.x1;
     const d = r.z2 - r.z1;
     const cx = (r.x1 + r.x2) / 2;
     const cz = (r.z1 + r.z2) / 2;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), r.floor === 'stone' ? m.stone : m.woodFloor);
-    floor.position.set(cx, -0.1, cz);
+    floor.position.set(cx, FLOOR_Y[level] - 0.1, cz);
     scene.add(floor);
     if (r.ceiling) {
       const ceil = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, d), m.woodDark);
-      ceil.position.set(cx, WALL_H + 0.08, cz);
+      ceil.position.set(cx, FLOOR_Y[level] + WALL_H + 0.08, cz);
       scene.add(ceil);
     }
+  }
+
+  const skylight = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.1), m.latticeWindow);
+  skylight.position.set(12, FLOOR_Y.attic + WALL_H - 0.1, 2);
+  skylight.rotation.x = Math.PI / 2;
+  scene.add(skylight);
+
+  const hatch = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 1.3), m.woodDark);
+  hatch.position.set(-16.2, 0.04, 2.5);
+  scene.add(hatch);
+  const hatchCurtain = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.4), m.paperWhite);
+  hatchCurtain.position.set(-17.8, 1.2, 2.5);
+  hatchCurtain.rotation.y = Math.PI / 2;
+  scene.add(hatchCurtain);
+  const makeLadder = (x: number, z: number, yBase: number, h: number): void => {
+    const g = new THREE.Group();
+    const railGeo = new THREE.BoxGeometry(0.06, h, 0.06);
+    for (const s of [-1, 1]) {
+      const rail = new THREE.Mesh(railGeo, m.woodDark);
+      rail.position.set(s * 0.22, yBase + h / 2, 0);
+      g.add(rail);
+    }
+    const rungGeo = new THREE.BoxGeometry(0.5, 0.05, 0.05);
+    const n = Math.max(2, Math.floor(h / 0.35));
+    for (let i = 1; i < n; i++) {
+      const rung = new THREE.Mesh(rungGeo, m.woodDark);
+      rung.position.set(0, yBase + (i * h) / n, 0);
+      g.add(rung);
+    }
+    g.position.set(x, 0, z);
+    scene.add(g);
+  };
+  makeLadder(-16.6, 2.5, FLOOR_Y.cellar, 3.4);
+  makeLadder(15.55, 0.6, 0, 3.4);
+  makeLadder(15.55, 0.6, FLOOR_Y.attic, 3.4);
+
+  const atticRoof = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.16, 16.4), m.woodDark);
+  atticRoof.position.set(12, FLOOR_Y.attic + WALL_H + 0.08, 2);
+  scene.add(atticRoof);
+  for (const rx of [9.5, 12, 14.5]) {
+    const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 16.0), m.woodDark);
+    rafter.position.set(rx, FLOOR_Y.attic + WALL_H - 0.15, 2);
+    scene.add(rafter);
   }
 
   const beam = (cx: number, cz: number, lx: number, lz: number): void => {

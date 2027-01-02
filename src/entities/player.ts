@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { config } from '../config';
 import type { Box } from '../scene/collision';
-import { SPAWN } from '../scene/layout';
+import { SPAWN, FLOOR_Y } from '../scene/layout';
 import type { Input } from '../core/input';
 import { stepMove, type MoveIntent, type MoveState } from '../net/movement';
+import type { FloorId } from '../scene/layout';
 
 export class Player implements MoveState {
   position = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
+  floor: FloorId = 'ground';
   yaw = SPAWN.yaw;
   pitch = 0;
   stamina = config.player.staminaMax;
@@ -43,7 +45,7 @@ export class Player implements MoveState {
       config.player.pitchLimit,
     );
 
-    this.crouching = input.keys.has('ControlLeft') || input.keys.has('ControlRight');
+    this.crouching = input.keys.has('KeyC');
 
     if (this.hidden) {
       this.eyeY += (this.hiddenEye - this.eyeY) * Math.min(1, dt * 10);
@@ -61,7 +63,10 @@ export class Player implements MoveState {
       speedFactor: opts?.speedFactor ?? 1,
       noRun: opts?.noRun ?? false,
     };
-    const res = stepMove(this, intent, dt, this.boxes);
+    const active = this.boxes.filter(
+      (b) => (b.level ?? 'ground') === this.floor && (!b.barred || !this.crouching),
+    );
+    const res = stepMove(this, intent, dt, active);
     this.moving = res.moving;
     this.running = res.running;
 
@@ -83,7 +88,7 @@ export class Player implements MoveState {
   }
 
   private applyToCamera(bob: number): void {
-    this.camera.position.set(this.position.x, this.eyeY + bob, this.position.z);
+    this.camera.position.set(this.position.x, FLOOR_Y[this.floor] + this.eyeY + bob, this.position.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 }

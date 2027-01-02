@@ -3,6 +3,8 @@ import type { MatLib } from '../scene/materials';
 
 export class Bride {
   readonly group = new THREE.Group();
+  readonly lanternMesh: THREE.Group;
+  readonly blindfoldMesh: THREE.Mesh;
   private veilGroup = new THREE.Group();
   private veilTail: THREE.Mesh;
   private headGroup = new THREE.Group();
@@ -65,6 +67,27 @@ export class Bride {
       tip.position.set(s * 0.09, 0.05, 0.12);
       this.group.add(tip);
     }
+
+    this.lanternMesh = new THREE.Group();
+    const lBody = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), m.lanternRed);
+    lBody.scale.y = 0.8;
+    this.lanternMesh.add(lBody);
+    const lStick = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.5, 6), m.woodDark);
+    lStick.position.y = 0.3;
+    this.lanternMesh.add(lStick);
+    this.lanternMesh.position.set(0.32, 0.85, 0.12);
+    this.lanternMesh.visible = false;
+    this.group.add(this.lanternMesh);
+
+    this.blindfoldMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.055, 0.02), m.paperWhite);
+    this.blindfoldMesh.position.set(0, 0.03, 0.128);
+    this.blindfoldMesh.visible = false;
+    this.headGroup.add(this.blindfoldMesh);
+  }
+
+  setForm(form: { lantern?: boolean; blindfold?: boolean }): void {
+    this.lanternMesh.visible = !!form.lantern;
+    this.blindfoldMesh.visible = !!form.blindfold;
   }
 
   liftVeil(): void {

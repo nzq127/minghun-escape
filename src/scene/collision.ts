@@ -1,8 +1,12 @@
+import type { FloorId } from './layout';
+
 export interface Box {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
+  level?: FloorId;
+  barred?: boolean;
 }
 
 export function collideCircle(x: number, z: number, r: number, boxes: Box[]): boolean {

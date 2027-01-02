@@ -1,4 +1,4 @@
-import { ROOMS, INTERACT_POINTS } from '../scene/layout';
+import { ROOMS, INTERACT_POINTS, type FloorId } from '../scene/layout';
 import type { WallSpan } from '../scene/wallgen';
 import { config } from '../config';
 
@@ -75,6 +75,7 @@ export class Minimap {
     yaw: number,
     discoveredRooms: Set<string>,
     discoveredPoints: Set<string>,
+    level: FloorId = 'ground',
   ): void {
     const size = config.minimap.size;
     const ctx = this.ctx2d;
@@ -87,6 +88,7 @@ export class Minimap {
     }
 
     for (const room of ROOMS) {
+      if ((room.level ?? 'ground') !== level) continue;
       const discovered = discoveredRooms.has(room.id);
       const x = this.mx(room.x1);
       const y = this.mz(room.z1);
@@ -105,6 +107,7 @@ export class Minimap {
     ctx.lineWidth = 2;
     ctx.beginPath();
     for (const sp of this.walls) {
+      if (sp.level !== level) continue;
       if (sp.dir === 'x') {
         ctx.moveTo(this.mx(sp.s), this.mz(sp.fixed));
         ctx.lineTo(this.mx(sp.e), this.mz(sp.fixed));
@@ -116,6 +119,7 @@ export class Minimap {
     ctx.stroke();
 
     for (const p of INTERACT_POINTS) {
+      if ((p.level ?? 'ground') !== level) continue;
       if (!discoveredPoints.has(p.id)) continue;
       const x = this.mx(p.x);
       const y = this.mz(p.z);
@@ -151,6 +155,11 @@ export class Minimap {
       ctx.textAlign = 'center';
       ctx.fillText('北', size / 2, 13);
     }
+    const floorName = level === 'cellar' ? '地窖' : level === 'attic' ? '阁楼' : '一层';
+    ctx.fillStyle = 'rgba(216,196,150,0.85)';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(floorName, 8, size - 8);
 
     ctx.strokeStyle = 'rgba(90,58,58,0.8)';
     ctx.lineWidth = 1;

@@ -43,6 +43,10 @@ export class Interact {
     return null;
   }
 
+  clearTarget(): void {
+    this.current = null;
+  }
+
   get target(): InteractHit | null {
     return this.current;
   }

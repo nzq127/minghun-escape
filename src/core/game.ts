@@ -6,6 +6,7 @@ import { Player } from '../entities/player';
 import { buildMansion, type MansionBuild } from '../scene/mansion';
 import { Lighting } from '../scene/lighting';
 import type { PropCtx } from '../scene/props';
+import type { PropRefs } from '../scene/decor';
 import { Screens } from '../ui/screens';
 import { HUD } from '../ui/hud';
 import { CluesPanel } from '../ui/clues';
@@ -13,12 +14,14 @@ import { Interact } from '../systems/interact';
 import { Inventory } from '../systems/inventory';
 import { DaySystem } from '../systems/days';
 import { Puzzles } from '../systems/puzzles';
-import { ITEM_DEFS, CLUE_TEXTS } from '../entities/items';
+import { ITEM_DEFS, CLUE_TEXTS, CLUE_ENDING } from '../entities/items';
 import { HandCandle } from '../entities/handcandle';
 import { Minimap } from '../ui/minimap';
+import { SettingsPanel } from '../ui/settings';
 import {
-  SPAWN, roomAt, roomLabel, ITEM_PLACEMENTS, NICHE_PLACEMENTS,
-  HIDE_SPOTS, DOOR_ANCHORS,
+  SPAWN, ROOMS, roomAtFloor, roomLabel, ITEM_PLACEMENTS, NICHE_PLACEMENTS,
+  HIDE_SPOTS, DOOR_ANCHORS, STAIR_LINKS, FLOOR_Y,
+  type FloorId,
 } from '../scene/layout';
 import { selfCheck, type CheckResult } from '../scene/wallgen';
 import { Bride } from '../entities/bride';
@@ -39,7 +42,7 @@ import {
 import type { MoveIntent } from '../net/movement';
 import type { PlayerTarget } from '../ai/perception';
 
-export type GameState = 'menu' | 'playing' | 'paused' | 'won' | 'lost';
+export type GameState = 'menu' | 'playing' | 'inspect' | 'paused' | 'won' | 'lost';
 export type GameMode = 'single' | 'host' | 'client';
 
 export class Game {
@@ -60,6 +63,7 @@ export class Game {
   private checkResult!: CheckResult;
   private handCandle!: HandCandle;
   private minimap!: Minimap;
+  private settings!: SettingsPanel;
   private minimapEnabled = true;
   private discoveredRooms = new Set<string>();
   private discoveredPoints = new Set<string>();
@@ -77,8 +81,15 @@ export class Game {
   private brideState: BrideState = 'patrol';
   private emitTimer = 0;
   private creakTimer = 12;
+  private rustleTimer = 9;
+  private crackleTimer = 6;
   private shakeTimer = 0;
   private caughtSequence = 0;
+  private sleepSequence = 0;
+  private hideCooldown = 0;
+  private stairSequence = 0;
+  private stairTarget: { level: FloorId; x: number; z: number } | null = null;
+  private wellCooldown = 0;
   private heartTimer = 0;
   private basinRef!: THREE.Object3D;
   private fireAudio: THREE.PositionalAudio | null = null;
@@ -87,6 +98,14 @@ export class Game {
   private elapsed = 0;
   private clueTexts: string[] = [];
   private itemMeshes = new Map<string, THREE.Object3D>();
+  private codeInput: string | null = null;
+  private storeDoorOpen = false;
+  private storeDoorRef!: { mesh: THREE.Mesh; collider: Box };
+  private frags = new Set<string>();
+  private readGenealogy = false;
+  private guardUntil = 0;
+  private propRefs!: PropRefs;
+  private latticeTimer = 20;
 
   // ===== 联机（M2） =====
   private netMode: GameMode;
@@ -140,6 +159,7 @@ export class Game {
 
     const mansion: MansionBuild = buildMansion(this.scene);
     this.ctx = mansion.ctx;
+    this.propRefs = mansion.refs;
     this.basinRef = mansion.refs.basin;
     this.player = new Player(this.camera, mansion.boxes);
     this.lighting = new Lighting(this.scene, mansion.lightAnchors);
@@ -163,7 +183,7 @@ export class Game {
     this.scene.add(this.bride.group);
     this.brideAI = new BrideAI(this.bride, this.nav, this.perception, {
       onCapture: (id) => this.caught(id),
-      onFootstep: (pos) => this.audio.playOnce('footstep', pos, 0.85),
+      onFootstep: (pos, vol) => this.audio.playOnce('footstep', pos, 0.85 * vol),
       onState: (s) => {
         this.brideState = s;
         if (s === 'trapped') this.audio.playOnce('rustle', this.brideAI.position, 0.5);
@@ -179,7 +199,7 @@ export class Game {
     this.spawnWorldItems(mansion);
 
     for (const anchor of DOOR_ANCHORS) {
-      if (anchor.id === 'd_gate') continue;
+      if (anchor.id === 'd_gate' || anchor.id === 'd_store_n') continue;
       const w = anchor.width ?? config.doors.width;
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.2), mansion.ctx.m.invisible);
       mesh.position.set(anchor.x, 1.1, anchor.z);
@@ -194,28 +214,106 @@ export class Game {
         this.interact.register(mesh, `hide:${spot.id}`, `躲入${spot.label}`);
       }
     }
+    for (const link of STAIR_LINKS) {
+      const dnMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.4, 1.6), mansion.ctx.m.invisible);
+      dnMesh.position.set(link.ground.x, 1.2, link.ground.z);
+      this.ctx.scene.add(dnMesh);
+      this.interact.register(
+        dnMesh,
+        `stair:${link.id}:g`,
+        link.other.level === 'cellar' ? '掀开暗门·下地窖' : '扶梯·上阁楼',
+      );
+      const upMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.4, 1.6), mansion.ctx.m.invisible);
+      upMesh.position.set(link.other.x, FLOOR_Y[link.other.level] + 1.2, link.other.z);
+      this.ctx.scene.add(upMesh);
+      this.interact.register(
+        upMesh,
+        `stair:${link.id}:o`,
+        link.other.level === 'cellar' ? '爬回一层' : '下回厢房',
+      );
+    }
+    const wellMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.6), mansion.ctx.m.invisible);
+    wellMesh.position.set(-2.6, 0.5, 2.6);
+    this.ctx.scene.add(wellMesh);
+    this.interact.register(wellMesh, 'well', '掷石入井');
+
+    this.interact.register(mansion.refs.genealogy, 'genealogy', '查看 族谱');
+    this.storeDoorRef = mansion.refs.storeDoor;
+    this.interact.register(mansion.refs.storeDoor.mesh, 'store_door', '偏门（四位码锁）');
+    const thresholdMesh = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 1.0), mansion.ctx.m.invisible);
+    thresholdMesh.position.set(0, 0.5, 17.7);
+    this.ctx.scene.add(thresholdMesh);
+    this.interact.register(thresholdMesh, 'threshold', '撒雄黄于门槛');
+
+    const bedSpot = HIDE_SPOTS.find((s) => s.id === 'bed_a')!;
+    const sleepMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.35, 0.45),
+      mansion.ctx.m.invisible,
+    );
+    sleepMesh.position.set(bedSpot.x - 0.6, 1.12, bedSpot.z);
+    this.ctx.scene.add(sleepMesh);
+    this.interact.register(sleepMesh, 'sleep:bed_a', '入睡');
+    this.applyDayEnvironment();
 
     this.input = new Input(this.renderer.domElement);
     this.input.onLockChange = (locked) => {
       if (!locked && this.state === 'playing') this.pause();
     };
     this.input.onEscape = () => {
+      if (this.settings.visible) {
+        this.settings.hide();
+        return;
+      }
+      if (this.codeInput !== null) {
+        this.cancelCode();
+        return;
+      }
+      if (this.state === 'inspect') {
+        this.closeInspect();
+        return;
+      }
       if (this.state === 'paused') this.resume();
+    };
+    this.input.onDigit = (n) => {
+      if (this.codeInput !== null) {
+        if (this.codeInput.length < 4) this.codeInput += String(n);
+        this.updateCodeHint();
+        return;
+      }
+      this.useSlot(n);
+    };
+    this.input.onCodeKey = (key) => {
+      if (this.codeInput === null) return;
+      if (key === 'back') {
+        this.codeInput = this.codeInput.slice(0, -1);
+        this.updateCodeHint();
+      } else {
+        this.submitCode();
+      }
     };
     this.input.onInteract = () => this.handleInteract();
     this.input.onTab = () => this.toggleClues();
     this.input.onDebugDay = () => this.debugNextDay();
     this.input.onDebugWalls = () => this.debugWalls();
     this.input.onMap = () => this.toggleMinimap();
-    this.input.onUseSlot = (n) => this.useSlot(n);
 
     const uiRoot = document.getElementById('ui-root')!;
     this.hud = new HUD(uiRoot);
     this.clues = new CluesPanel(uiRoot);
     this.minimap = new Minimap(uiRoot, mansion.walls);
+    this.settings = new SettingsPanel(uiRoot, {
+      onVolume: (v) => this.audio.setMasterVolume(v),
+      onDifficulty: (tier) => {
+        config.difficulty.tier = tier;
+      },
+      onSensitivity: (v) => {
+        config.player.mouseSensitivity = 0.0022 * (v / 100);
+      },
+    });
     this.screens = new Screens(uiRoot, {
       onStart: () => this.start(),
       onResume: () => this.resume(),
+      onSettings: () => this.settings.show(),
     });
     this.hud.setStamina(1);
     this.hud.setDay(this.days.day, config.days.total);
@@ -252,11 +350,37 @@ export class Game {
           this.applyShake();
           if (this.caughtSequence <= 0) {
             this.hud.setFade(0);
-            this.advanceDay();
+            this.advanceDay(false);
+          }
+        } else if (this.sleepSequence > 0) {
+          this.sleepSequence -= dt;
+          this.hud.setFade(Math.min(1, (1.0 - this.sleepSequence) / 0.45));
+          if (this.sleepSequence <= 0) {
+            this.hud.setFade(0);
+            this.advanceDay(true);
+          }
+        } else if (this.stairSequence > 0) {
+          this.stairSequence -= dt;
+          this.hud.setFade(Math.min(1, (0.9 - this.stairSequence) / 0.4));
+          if (this.stairSequence <= 0) {
+            this.hud.setFade(0);
+            const t = this.stairTarget;
+            this.stairTarget = null;
+            if (t) {
+              this.hiding.exit();
+              this.player.clearHidden();
+              this.player.floor = t.level;
+              this.player.position.set(t.x, 0, t.z);
+              this.player.pitch = 0;
+              this.interact.clearTarget();
+              this.hud.setHeart(null);
+              this.hud.setHideHint(null);
+            }
           }
         } else {
         if (this.netMode === 'client') this.sendLocalIntent(dt);
 
+        const brideActive = this.days.day >= config.bride.activeFromDay;
         const myVeiled = this.elapsed < (this.veilUntil.get(this.myId) ?? 0);
         if (!this.localEscaped) {
           this.player.update(
@@ -271,7 +395,7 @@ export class Game {
 
         if (this.netMode !== 'client') this.puzzles.update(this.elapsed);
         this.hud.setStamina(this.player.stamina / config.player.staminaMax);
-        const room = roomAt(this.player.position.x, this.player.position.z);
+        const room = roomAtFloor(this.player.position.x, this.player.position.z, this.player.floor);
         this.hud.setZone(room ? roomLabel(room) : '深宅');
         if (room && room.id !== this.lastRoomId) {
           this.lastRoomId = room.id;
@@ -287,7 +411,7 @@ export class Game {
           const bridePos = this.netMode === 'client' ? this.brideTarget : this.brideAI.position;
           const discovered = this.hiding.update(dt, bridePos, this.brideState, holdBreath);
           this.hud.setHeart(this.hiding.meter);
-          this.hud.setHideHint('[Space] 屏息 · [E] 离开躲藏处');
+          this.hud.setHideHint('躲藏中 · [Space] 屏息 · [E] 离开躲藏处');
           this.hud.setPrompt('[E] 离开躲藏处');
           if (this.hiding.meter > 0.15) {
             this.heartTimer -= dt;
@@ -322,6 +446,7 @@ export class Game {
                 config.bride.hearing[mode],
                 mode,
                 this.elapsed,
+                this.player.floor,
               );
             }
           } else {
@@ -342,29 +467,41 @@ export class Game {
             }
           }
 
-          const players: PlayerTarget[] = [
-            { id: this.myId, pos: this.player.position, hidden, veiled: myVeiled },
-          ];
-          if (this.netMode === 'host') {
-            for (const [id, sim] of this.remoteSims) {
-              players.push({ id, pos: sim.position, hidden: sim.hidden, veiled: sim.veiled });
+          this.bride.group.visible = brideActive;
+          if (brideActive) {
+            const players: PlayerTarget[] = [
+              { id: this.myId, pos: this.player.position, hidden, veiled: myVeiled, level: this.player.floor },
+            ];
+            if (this.netMode === 'host') {
+              for (const [id, sim] of this.remoteSims) {
+                players.push({ id, pos: sim.position, hidden: sim.hidden, veiled: sim.veiled, level: 'ground' });
+              }
             }
+            if (this.puzzles.state.contractBurned && this.guardUntil === 0) {
+              this.guardUntil = this.elapsed + config.bride.guardWindowSec;
+            }
+            const world: BrideWorld = {
+              players,
+              boxes: this.boxes,
+              blockedDoors: this.puzzles.blockedDoorIds(),
+              trapDoors: this.puzzles.trapDoorList(this.elapsed),
+              barredDoors: this.barring.list(),
+              bannerPoint: this.puzzles.bannerPoint,
+              guardPoint:
+                this.guardUntil > 0
+                  ? { x: 0, z: 20, until: this.guardUntil }
+                  : null,
+              now: this.elapsed,
+              day: this.days.day,
+            };
+            this.brideAI.update(dt, world);
+            this.bride.group.position.set(this.brideAI.position.x, this.brideAI.position.y, this.brideAI.position.z);
+            this.bride.group.rotation.y = Math.atan2(this.brideAI.facing.x, this.brideAI.facing.z);
+            this.bride.update(dt, this.elapsed, this.brideAI.moving);
+            if (this.humAudio) this.humAudio.setVolume(config.bride.hum[this.brideState]);
+          } else if (this.humAudio) {
+            this.humAudio.setVolume(0);
           }
-          const world: BrideWorld = {
-            players,
-            boxes: this.boxes,
-            blockedDoors: this.puzzles.blockedDoorIds(),
-            trapDoors: this.puzzles.trapDoorList(this.elapsed),
-            barredDoors: this.barring.list(),
-            bannerPoint: this.puzzles.bannerPoint,
-            now: this.elapsed,
-            day: this.days.day,
-          };
-          this.brideAI.update(dt, world);
-          this.bride.group.position.set(this.brideAI.position.x, 0, this.brideAI.position.z);
-          this.bride.group.rotation.y = Math.atan2(this.brideAI.facing.x, this.brideAI.facing.z);
-          this.bride.update(dt, this.elapsed, this.brideAI.moving);
-          if (this.humAudio) this.humAudio.setVolume(config.bride.hum[this.brideState]);
 
           if (this.netMode === 'host') {
             this.snapTimer += dt;
@@ -374,6 +511,7 @@ export class Game {
             }
           }
         } else {
+          this.bride.group.visible = brideActive;
           this.bride.group.position.lerp(
             this.brideTarget,
             Math.min(1, dt * config.net.game.brideLerp),
@@ -381,24 +519,50 @@ export class Game {
           this.bride.group.position.y = 0;
           this.bride.group.rotation.y = Math.atan2(this.brideTargetFacing.x, this.brideTargetFacing.z);
           this.bride.update(dt, this.elapsed, true);
-          if (this.humAudio) this.humAudio.setVolume(config.bride.hum[this.brideState]);
+          if (this.humAudio) {
+            this.humAudio.setVolume(brideActive ? config.bride.hum[this.brideState] : 0);
+          }
         }
 
-        const bridePosForThreat =
-          this.netMode === 'client' ? this.brideTarget : this.brideAI.position;
-        const dist = bridePosForThreat.distanceTo(this.player.position);
-        let threat = THREE.MathUtils.clamp(1 - dist / config.audio.threatRange, 0, 1);
-        if (this.brideState === 'chase') threat = Math.max(threat, 0.65);
-        if (hidden) threat *= 0.7;
+        let threat = 0;
+        if (brideActive) {
+          const bridePosForThreat =
+            this.netMode === 'client' ? this.brideTarget : this.brideAI.position;
+          const dist = bridePosForThreat.distanceTo(this.player.position);
+          threat = THREE.MathUtils.clamp(1 - dist / config.audio.threatRange, 0, 1);
+          if (this.brideState === 'chase') threat = Math.max(threat, 0.65);
+          if (hidden) threat *= 0.7;
+        }
         this.handCandle.setThreat(threat);
         this.hud.setThreat(threat);
 
+        this.hideCooldown = Math.max(0, this.hideCooldown - dt);
+        this.wellCooldown = Math.max(0, this.wellCooldown - dt);
         this.creakTimer -= dt;
         if (this.creakTimer <= 0) {
           this.creakTimer =
             config.audio.creakMin + Math.random() * (config.audio.creakMax - config.audio.creakMin);
           const anchor = DOOR_ANCHORS[Math.floor(Math.random() * DOOR_ANCHORS.length)];
           this.audio.playOnce('creak', new THREE.Vector3(anchor.x, 1.2, anchor.z), 0.4);
+        }
+        this.rustleTimer -= dt;
+        if (this.rustleTimer <= 0) {
+          this.rustleTimer =
+            config.audio.rustleMin + Math.random() * (config.audio.rustleMax - config.audio.rustleMin);
+          const anchor = DOOR_ANCHORS[Math.floor(Math.random() * DOOR_ANCHORS.length)];
+          this.audio.playOnce('rustle', new THREE.Vector3(anchor.x, 1.0, anchor.z), 0.35);
+        }
+        this.updateDynamicProps(dt);
+        this.crackleTimer -= dt;
+        if (this.crackleTimer <= 0) {
+          this.crackleTimer =
+            config.audio.crackleMin + Math.random() * (config.audio.crackleMax - config.audio.crackleMin);
+          const p = this.player.position;
+          this.audio.playOnce(
+            'fire',
+            new THREE.Vector3(p.x + (Math.random() - 0.5) * 0.4, 0.4, p.z + (Math.random() - 0.5) * 0.4),
+            0.16,
+          );
         }
 
         this.mapTimer += dt;
@@ -411,8 +575,10 @@ export class Game {
               this.player.yaw,
               this.discoveredRooms,
               this.discoveredPoints,
+              this.player.floor,
             );
           }
+          if (this.clues.visible) this.updateSketch();
         }
         this.checkVictory();
         }
@@ -430,6 +596,9 @@ export class Game {
       holder.position.set(spot.x, spot.y, spot.z);
       holder.rotation.y = spot.rotY ?? 0;
       holder.add(def.build(mansion.ctx.m));
+      const proxy = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), mansion.ctx.m.invisible);
+      proxy.position.y = 0.25;
+      holder.add(proxy);
       this.ctx.scene.add(holder);
       this.interact.register(holder, `item:${def.id}`, `拾取 ${def.name}`);
       this.itemMeshes.set(def.id, holder);
@@ -444,6 +613,9 @@ export class Game {
       const holder = new THREE.Group();
       holder.position.set(spot.x, spot.y, spot.z);
       holder.add(def.build(this.ctx.m));
+      const proxy = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), this.ctx.m.invisible);
+      proxy.position.y = 0.25;
+      holder.add(proxy);
       this.ctx.scene.add(holder);
       this.interact.register(holder, `item:${def.id}`, `拾取 ${def.name}`);
       this.itemMeshes.set(def.id, holder);
@@ -467,20 +639,38 @@ export class Game {
       return;
     }
     if (this.hiding.active) {
+      const spot = this.hiding.active;
       this.hiding.exit();
       this.player.clearHidden();
+      const room = ROOMS.find((r) => r.id === spot.roomId);
+      if (room) {
+        const dx = (room.x1 + room.x2) / 2 - spot.x;
+        const dz = (room.z1 + room.z2) / 2 - spot.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = THREE.MathUtils.clamp(spot.x + (dx / len) * 1.1, room.x1 + 0.45, room.x2 - 0.45);
+        const nz = THREE.MathUtils.clamp(spot.z + (dz / len) * 1.1, room.z1 + 0.45, room.z2 - 0.45);
+        this.player.position.set(nx, 0, nz);
+      }
+      this.interact.clearTarget();
+      this.hideCooldown = 1.0;
       this.hud.setHeart(null);
       this.hud.setHideHint(null);
+      this.hud.setPrompt(null);
       this.hud.toast('你离开了躲藏处。', config.items.toastMs);
       return;
     }
     const hit = this.interact.target;
+    if (this.codeInput !== null) {
+      if (hit && hit.id === 'store_door') this.cancelCode();
+      return;
+    }
     if (!hit) return;
     if (hit.id.startsWith('item:')) {
       this.pickupItem(hit.id.slice(5));
       return;
     }
     if (hit.id.startsWith('hide:')) {
+      if (this.hideCooldown > 0) return;
       const spot = HIDE_SPOTS.find((s) => `hide:${s.id}` === hit.id);
       if (!spot) return;
       if (spot.requireCrouch && !this.player.crouching) {
@@ -488,8 +678,74 @@ export class Game {
         return;
       }
       this.hiding.enter(spot);
+      this.player.floor = spot.level ?? 'ground';
       this.player.setHidden(spot.eyeHeight);
       this.hud.toast(`你躲进了${spot.label}。按住 Space 屏息。`, config.items.toastMs);
+      return;
+    }
+    if (hit.id.startsWith('sleep:')) {
+      if (this.days.day > config.days.lastSleepableDay) {
+        this.hud.toast('今天是第七天——那东西守在门外，你不敢入睡。', config.items.toastMs);
+        return;
+      }
+      if (this.sleepSequence > 0 || this.caughtSequence > 0) return;
+      this.sleepSequence = 1.0;
+      this.hud.setPrompt(null);
+      this.hud.setHeart(null);
+      this.hud.setHideHint(null);
+      return;
+    }
+    if (hit.id === 'genealogy') {
+      if (!this.readGenealogy) {
+        this.readGenealogy = true;
+        this.clueTexts.push(CLUE_TEXTS.genealogy);
+      }
+      this.hud.toast(CLUE_TEXTS.genealogy, config.items.toastMs);
+      this.refreshCluePanel();
+      return;
+    }
+    if (hit.id === 'store_door') {
+      if (this.storeDoorOpen) {
+        this.hud.toast('偏门已开。', config.items.toastMs);
+        return;
+      }
+      this.codeInput = '';
+      this.updateCodeHint();
+      this.hud.setPrompt(null);
+      return;
+    }
+    if (hit.id === 'threshold') {
+      const before = this.puzzles.state.thresholdPurified;
+      const msg = this.puzzles.sprinkleRealgar((id) => this.inventory.has(id));
+      if (!before && this.puzzles.state.thresholdPurified) this.consumeItem('realgar');
+      this.hud.toast(msg, config.items.toastMs);
+      this.refreshCluePanel();
+      return;
+    }
+    if (hit.id.startsWith('stair:')) {
+      const parts = hit.id.split(':');
+      const link = STAIR_LINKS.find((l) => l.id === parts[1]);
+      if (!link) return;
+      if (this.stairSequence > 0 || this.sleepSequence > 0 || this.caughtSequence > 0) return;
+      if (parts[2] === 'g') {
+        if (link.other.level === 'cellar' && !this.taken.has('diary')) {
+          this.hud.toast('西壁纸幔后似乎有空腔，但你还不敢撬开——日记的页脚应该写着什么。先去厢房甲拾取丫鬟日记。', config.items.toastMs);
+          return;
+        }
+        this.stairTarget = { level: link.other.level, x: link.other.x, z: link.other.z };
+      } else {
+        this.stairTarget = { level: 'ground', x: link.ground.x, z: link.ground.z };
+      }
+      this.stairSequence = 0.9;
+      this.hud.setPrompt(null);
+      return;
+    }
+    if (hit.id === 'well') {
+      if (this.wellCooldown > 0) return;
+      this.wellCooldown = 6;
+      this.audio.playOnce('bell', new THREE.Vector3(-2.6, 0.4, 2.6), 0.8);
+      this.perception.emit(-2.6, 2.6, config.bride.hearing.bell, 'bell', this.elapsed, this.player.floor);
+      this.hud.toast('你把石子掷入古井。回声从井口荡开——那东西会朝井边望去。', config.items.toastMs);
       return;
     }
     if (hit.id.startsWith('door:')) {
@@ -519,6 +775,10 @@ export class Game {
   private pickupItem(id: string): void {
     const def = ITEM_DEFS.find((d) => d.id === id);
     if (!def) return;
+    if (id === 'yin_contract' && !this.puzzles.state.thresholdPurified) {
+      this.hud.toast('柜中阴婚契被一股焦灼之气逼住，手触不到。先去撒雄黄于祠堂门槛。', config.items.toastMs);
+      return;
+    }
     const mesh = this.itemMeshes.get(id);
     if (mesh) {
       this.interact.unregister(mesh);
@@ -527,7 +787,13 @@ export class Game {
     }
     if (def.kind === 'clue') {
       this.clueTexts.push(CLUE_TEXTS[id] ?? def.desc);
-      this.hud.toast(`获得线索：${def.name}`, config.items.toastMs);
+      if (id.startsWith('frag_')) this.frags.add(id);
+      this.hud.toast(
+        id.startsWith('frag_')
+          ? `获得线索：${def.name}（残页 ${this.frags.size}/4）`
+          : `获得线索：${def.name}`,
+        config.items.toastMs,
+      );
     } else {
       this.inventory.add(def.id, def.name, def.usable);
       this.hud.toast(`获得：${def.name}`, config.items.toastMs);
@@ -536,7 +802,7 @@ export class Game {
   }
 
   private useSlot(n: number): void {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' && this.state !== 'inspect') return;
     if (this.netMode === 'client') {
       const slot = this.inventory.slots[n - 1];
       if (!slot) return;
@@ -580,7 +846,7 @@ export class Game {
       const lx = this.player.position.x + dir.x * d;
       const lz = this.player.position.z + dir.z * d;
       this.audio.playOnce('bell', new THREE.Vector3(lx, 0.3, lz), 1);
-      this.perception.emit(lx, lz, config.bride.hearing.bell, 'bell', this.elapsed);
+      this.perception.emit(lx, lz, config.bride.hearing.bell, 'bell', this.elapsed, this.player.floor);
     } else if (
       slot.id === 'soul_banner' ||
       slot.id === 'cinnabar_talisman' ||
@@ -592,6 +858,7 @@ export class Game {
         config.bride.hearing.drop,
         'drop',
         this.elapsed,
+        this.player.floor,
       );
     }
     this.hud.toast(msg, config.items.toastMs);
@@ -600,19 +867,118 @@ export class Game {
   }
 
   private toggleClues(): void {
-    if (this.state !== 'playing') return;
-    if (this.clues.visible) {
-      this.clues.hide();
-    } else {
+    if (this.state === 'playing') {
       this.refreshCluePanel();
+      this.updateSketch();
       this.clues.show();
+      this.hud.setPrompt(null);
+      this.hud.setCrosshair(false);
+      this.input.clearMouse();
+      this.state = 'inspect';
+      return;
     }
+    if (this.state === 'inspect') this.closeInspect();
+  }
+
+  private closeInspect(): void {
+    if (this.state !== 'inspect') return;
+    this.state = 'playing';
+    this.clues.hide();
+    this.hud.setCrosshair(true);
+    this.input.clearMouse();
+  }
+
+  private updateSketch(): void {
+    this.clues.setSketch(
+      this.player.position.x,
+      this.player.position.z,
+      this.player.yaw,
+      this.discoveredRooms,
+      this.discoveredPoints,
+      this.player.floor,
+    );
   }
 
   private refreshCluePanel(): void {
     this.clues.setGoal(this.puzzles.goal);
     this.clues.setClues(this.clueTexts);
     this.clues.setInventory(this.inventory.slots);
+    this.clues.setFragments(this.frags.size, 4, this.frags.size === 4 ? CLUE_ENDING : null);
+  }
+
+  private updateCodeHint(): void {
+    if (this.codeInput === null) return;
+    const shown = this.codeInput.padEnd(4, '＿');
+    this.hud.setCodeHint(`偏门码锁：${shown}（数字键输入 · Enter 确认 · Backspace 删 · Esc 取消）`);
+  }
+
+  private cancelCode(): void {
+    this.codeInput = null;
+    this.hud.setCodeHint(null);
+    this.hud.toast('你放弃了码锁。', config.items.toastMs);
+  }
+
+  private submitCode(): void {
+    if (this.codeInput === null) return;
+    if (this.codeInput === config.puzzle.code) {
+      this.storeDoorOpen = true;
+      this.codeInput = null;
+      this.hud.setCodeHint(null);
+      this.storeDoorRef.mesh.visible = false;
+      const idx = this.boxes.indexOf(this.storeDoorRef.collider);
+      if (idx >= 0) this.boxes.splice(idx, 1);
+      this.interact.unregister(this.storeDoorRef.mesh);
+      this.hud.toast('码锁咔哒开了。偏门闪开。', config.items.toastMs);
+    } else {
+      this.hud.toast('锁舌纹丝不动。再按 E 对准偏门重输，或按 Esc 放弃。', config.items.toastMs);
+      this.codeInput = null;
+      this.hud.setCodeHint(null);
+    }
+  }
+
+  private updateDynamicProps(dt: number): void {
+    const view = new THREE.Vector3();
+    this.camera.getWorldDirection(view);
+    for (const g of this.propRefs.effigies) {
+      const head = g.userData.head as THREE.Group | undefined;
+      if (!head) continue;
+      const dx = this.player.position.x - g.position.x;
+      const dz = this.player.position.z - g.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 9) {
+        head.rotation.y += (0 - head.rotation.y) * Math.min(1, dt * 1.5);
+        continue;
+      }
+      const dir = new THREE.Vector3(dx, 0, dz).normalize();
+      const looking = view.dot(dir) > 0.25;
+      if (looking) {
+        head.rotation.y += (0 - head.rotation.y) * Math.min(1, dt * 2.5);
+      } else {
+        const desired = Math.atan2(dir.x, dir.z) - g.rotation.y;
+        head.rotation.y += (desired - head.rotation.y) * Math.min(1, dt * 0.5);
+      }
+    }
+    this.latticeTimer -= dt;
+    if (this.latticeTimer <= 0) {
+      this.latticeTimer = 16 + Math.random() * 18;
+      const panel = this.propRefs.lattices[Math.floor(Math.random() * this.propRefs.lattices.length)];
+      panel.userData.openTarget = (panel.userData.openTarget as number) > 0 ? 0 : 0.55;
+      this.audio.playOnce('creak', panel.position.clone(), 0.45);
+    }
+    for (const panel of this.propRefs.lattices) {
+      const target = (panel.userData.baseRot as number) + (panel.userData.openTarget as number);
+      panel.rotation.y += (target - panel.rotation.y) * Math.min(1, dt * 1.1);
+    }
+  }
+
+  private consumeItem(id: string): void {
+    const mesh = this.itemMeshes.get(id);
+    if (mesh) {
+      this.interact.unregister(mesh);
+      this.ctx.scene.remove(mesh);
+      this.itemMeshes.delete(id);
+    }
+    this.inventory.remove(id);
   }
 
   private debugNextDay(): void {
@@ -636,7 +1002,7 @@ export class Game {
     }
   }
 
-  private advanceDay(): void {
+  private advanceDay(slept: boolean): void {
     if (!this.days.nextDay()) {
       this.lose();
       return;
@@ -652,8 +1018,29 @@ export class Game {
     if (this.netMode === 'host') {
       for (const sim of this.remoteSims.values()) sim.reset();
     }
+    this.applyDayEnvironment();
     this.hud.setDay(this.days.day, config.days.total);
-    this.hud.toast(`第 ${this.days.day} 天——你在厢房中醒来。`, config.items.toastMs);
+    this.hud.toast(
+      slept
+        ? `你睡了一觉。第 ${this.days.day} 天——你在厢房中醒来。`
+        : `第 ${this.days.day} 天——你在厢房中醒来。`,
+      config.items.toastMs,
+    );
+  }
+
+  private applyDayEnvironment(): void {
+    const dayOne = this.days.day === 1;
+    this.lighting.setDayOne(dayOne);
+    if (this.scene.fog) {
+      (this.scene.fog as THREE.FogExp2).density = dayOne
+        ? config.dayOne.fogDensity
+        : config.world.fogDensity;
+    }
+    this.bride.group.visible = this.days.day >= config.bride.activeFromDay;
+    this.bride.setForm(config.bride.dayForms[this.days.day - 1] ?? config.bride.dayForms[0]);
+    if (this.humAudio) {
+      this.humAudio.setVolume(dayOne ? 0 : config.bride.hum[this.brideState]);
+    }
   }
 
   private applyShake(): void {
@@ -708,6 +1095,7 @@ export class Game {
 
   private pause(): void {
     this.state = 'paused';
+    this.input.cancelLockWanted();
     this.input.unlock();
     this.audio.suspend();
     this.hud.hide();
@@ -718,6 +1106,7 @@ export class Game {
 
   private resume(): void {
     this.state = 'playing';
+    this.settings.hide();
     this.screens.hideAll();
     this.hud.show();
     if (this.minimapEnabled) this.minimap.show();
@@ -734,7 +1123,11 @@ export class Game {
     this.clues.hide();
     this.minimap.hide();
     this.screens.hideAll();
-    this.screens.showWin();
+    this.screens.showWin(
+      undefined,
+      this.frags.size === 4 ? CLUE_ENDING : undefined,
+      { timeSec: this.elapsed, picks: this.taken.size, day: this.days.day },
+    );
   }
 
   private lose(): void {
@@ -819,7 +1212,7 @@ export class Game {
       yaw: this.player.yaw,
       pitch: this.player.pitch,
       run: this.input.keys.has('ShiftLeft') || this.input.keys.has('ShiftRight'),
-      crouch: this.input.keys.has('ControlLeft') || this.input.keys.has('ControlRight'),
+      crouch: this.input.keys.has('KeyC'),
       speedFactor: veiled ? config.items.veilSpeedFactor : 1,
       noRun: veiled,
     };
@@ -1351,6 +1744,10 @@ export class Game {
     this.clues.hide();
     this.minimap.hide();
     this.screens.hideAll();
-    this.screens.showWin({ tier: tier.name, desc: tier.desc, escaped, total });
+    this.screens.showWin(
+      { tier: tier.name, desc: tier.desc, escaped, total },
+      this.frags.size === 4 ? CLUE_ENDING : undefined,
+      { timeSec: this.elapsed, picks: this.taken.size, day: this.days.day },
+    );
   }
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { config } from '../config';
 import {
   makeAmbient,
   makeBell,
@@ -27,6 +28,17 @@ export class AudioEngine {
   private listener: THREE.AudioListener | null = null;
   private scene: THREE.Scene | null = null;
   private buffers = new Map<SfxKind, AudioBuffer>();
+  private loops: { pa: THREE.PositionalAudio; base: number }[] = [];
+  private masterVolume: number;
+
+  constructor() {
+    this.masterVolume = config.audio.masterVolume;
+  }
+
+  setMasterVolume(v: number): void {
+    this.masterVolume = v;
+    for (const e of this.loops) e.pa.setVolume(e.base * this.masterVolume);
+  }
 
   attach(camera: THREE.Camera, scene: THREE.Scene): void {
     this.listener = new THREE.AudioListener();
@@ -74,9 +86,10 @@ export class AudioEngine {
     holder.position.copy(pos);
     const pa = new THREE.PositionalAudio(this.listener);
     pa.setBuffer(buf);
-    pa.setVolume(volume);
+    pa.setVolume(volume * this.masterVolume);
     pa.setRefDistance(2);
     pa.setMaxDistance(30);
+    pa.setRolloffFactor(1.4);
     holder.add(pa);
     this.scene.add(holder);
     pa.play();
@@ -92,10 +105,12 @@ export class AudioEngine {
     const pa = new THREE.PositionalAudio(this.listener);
     pa.setBuffer(buf);
     pa.setLoop(true);
-    pa.setVolume(volume);
+    pa.setVolume(volume * this.masterVolume);
     pa.setRefDistance(2);
     pa.setMaxDistance(30);
+    pa.setRolloffFactor(1.4);
     target.add(pa);
+    this.loops.push({ pa, base: volume });
     return pa;
   }
 }

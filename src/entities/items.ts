@@ -9,7 +9,7 @@ export interface ItemDef {
   kind: ItemKind;
   desc: string;
   usable: boolean;
-  build: (m: MatLib) => THREE.Group;
+  build: (m: MatLib) => THREE.Object3D;
 }
 
 function flatBox(mat: THREE.Material, w: number, h: number, d: number): THREE.Mesh {
@@ -176,6 +176,41 @@ export const ITEM_DEFS: ItemDef[] = [
     },
   },
   {
+    id: 'realgar', name: '雄黄粉', kind: 'tool', usable: false,
+    desc: '雄黄粉。撒于祠堂门槛，方可触碰柜中阴婚契。',
+    build: (m) => {
+      const g = new THREE.Group();
+      const pouch = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 10), m.paperYellow);
+      pouch.position.y = 0.05;
+      g.add(pouch);
+      const powder = new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), m.cake);
+      powder.rotation.x = -Math.PI / 2;
+      powder.position.set(0.09, 0.01, 0.04);
+      g.add(powder);
+      return g;
+    },
+  },
+  {
+    id: 'frag_1', name: '日记残页·一', kind: 'clue', usable: false,
+    desc: '残页一：纸扎铺的订货单背面。',
+    build: (m) => flatBox(m.paperYellow, 0.14, 0.03, 0.2),
+  },
+  {
+    id: 'frag_2', name: '日记残页·二', kind: 'clue', usable: false,
+    desc: '残页二：寿衣衬里夹着的半页。',
+    build: (m) => flatBox(m.paperWhite, 0.14, 0.03, 0.2),
+  },
+  {
+    id: 'frag_3', name: '日记残页·三', kind: 'clue', usable: false,
+    desc: '残页三：井沿压着的一角。',
+    build: (m) => flatBox(m.paperYellow, 0.14, 0.03, 0.2),
+  },
+  {
+    id: 'frag_4', name: '日记残页·四', kind: 'clue', usable: false,
+    desc: '残页四：偏房梁上垂落的半张。',
+    build: (m) => flatBox(m.paperWhite, 0.14, 0.03, 0.2),
+  },
+  {
     id: 'yin_contract', name: '阴婚契', kind: 'tool', usable: false,
     desc: '阴婚契。须于灵堂火盆焚化，大门封印方解。',
     build: (m) => {
@@ -196,7 +231,11 @@ export const ITEM_DEFS: ItemDef[] = [
 ];
 
 export const CLUE_TEXTS: Record<string, string> = {
-  diary: '丫鬟日记，末页：“少爷的冥婚是媒妁之言。喜饼与纸钱须摆上喜堂供桌，方得祖先指路。那东西锁在祠堂东壁的木柜里，钥匙……藏在纸扎铺的纸扎堆中。”',
-  ledger: '纸扎铺账单，页脚小字：“三月初三，送带铜锁木柜一口，入吴宅祠堂。钥匙未随货——少爷自收。”',
+  diary: '丫鬟日记，末页：“少爷的冥婚是媒妁之言。喜饼与纸钱须摆上喜堂供桌，方得祖先指路。那东西锁在祠堂东壁的木柜里，钥匙……藏在纸扎铺的纸扎堆中。婚期写在八月十二。读法：账册之月、族谱之世、婚期之月与日。”',
+  ledger: '纸扎铺账单，页脚小字：“三月初三，送带铜锁木柜一口，入吴宅祠堂。钥匙未随货——少爷自收。喜堂北侧偏门上了四位数锁。”',
   hun_shu: '婚书：“吴门少爷，冥婚亡故郑小姐，定于八月十二礼成。阴婚契未焚化，阖家不得解大门之封。”',
+  genealogy: '吴氏族谱·卷一：“八世祖吴弈，冥婚郑氏小姐，礼成之期定于八月十二，入祠堂受祭。”',
 };
+
+export const CLUE_ENDING =
+  '残页齐备的终章：“少爷非疯——媒妁以活人配冥婚，少爷抗婚被囚于喜堂。郑氏小姐魂魄不肯入祠，宅中红衣即其残魂。焚契不是祭，是放她走。放她走的人，才能活着出去。”';

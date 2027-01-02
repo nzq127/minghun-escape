@@ -6,6 +6,7 @@ import type { PropCtx } from '../scene/props';
 interface Bar {
   mesh: THREE.Object3D;
   timer: number;
+  collider?: { minX: number; maxX: number; minZ: number; maxZ: number; level: 'ground'; barred: true };
 }
 
 export class Barring {
@@ -35,7 +36,13 @@ export class Barring {
     }
     group.position.set(anchor.x, 0, anchor.z);
     this.ctx.scene.add(group);
-    this.bars.set(anchor.id, { mesh: group, timer: 0 });
+    const w = anchor.width ?? 2.4;
+    const collider =
+      anchor.dir === 'x'
+        ? { minX: anchor.x - w / 2, maxX: anchor.x + w / 2, minZ: anchor.z - 0.12, maxZ: anchor.z + 0.12, level: 'ground' as const, barred: true as const }
+        : { minX: anchor.x - 0.12, maxX: anchor.x + 0.12, minZ: anchor.z - w / 2, maxZ: anchor.z + w / 2, level: 'ground' as const, barred: true as const };
+    this.ctx.boxes.push(collider);
+    this.bars.set(anchor.id, { mesh: group, timer: 0, collider });
     this.barredToday.add(anchor.id);
   }
 
@@ -43,6 +50,10 @@ export class Barring {
     const b = this.bars.get(id);
     if (!b) return;
     this.ctx.scene.remove(b.mesh);
+    if (b.collider) {
+      const i = this.ctx.boxes.indexOf(b.collider);
+      if (i >= 0) this.ctx.boxes.splice(i, 1);
+    }
     this.bars.delete(id);
   }
 

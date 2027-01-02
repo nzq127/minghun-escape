@@ -1,15 +1,19 @@
 import * as THREE from 'three';
-import { ROOMS, DOOR_ANCHORS, type RoomDef } from '../scene/layout';
+import {
+  ROOMS, DOOR_ANCHORS, STAIR_LINKS, FLOOR_Y, roomAtFloor,
+  type RoomDef, type FloorId,
+} from '../scene/layout';
 
 export interface NavNode {
   id: string;
   x: number;
   z: number;
+  level: FloorId;
 }
 
 export const PATROL_ROUTES: string[][] = [
-  ['courtyard', 'corridor_n', 'xi_tang', 'link_nw_a', 'link_nw_b', 'ling_tang', 'link_sw', 'zha_shop', 'ci_tang', 'corridor_s'],
-  ['courtyard', 'corridor_e', 'side_a', 'side_b', 'ci_tang', 'corridor_s'],
+  ['courtyard', 'corridor_n', 'xi_tang', 'link_nw_a', 'link_nw_b', 'ling_tang', 'cellar', 'link_sw', 'zha_shop', 'ci_tang', 'corridor_s'],
+  ['courtyard', 'corridor_e', 'side_a', 'attic', 'side_b', 'ci_tang', 'corridor_s'],
   ['courtyard', 'corridor_w', 'ling_tang', 'link_nw_b', 'link_nw_a', 'xi_tang', 'corridor_n'],
 ];
 
@@ -21,12 +25,17 @@ export class NavGraph {
   constructor() {
     for (const room of this.rooms) {
       const id = `room:${room.id}`;
-      this.nodes.set(id, { id, x: (room.x1 + room.x2) / 2, z: (room.z1 + room.z2) / 2 });
+      this.nodes.set(id, {
+        id,
+        x: (room.x1 + room.x2) / 2,
+        z: (room.z1 + room.z2) / 2,
+        level: room.level ?? 'ground',
+      });
       this.edges.set(id, []);
     }
     for (const anchor of DOOR_ANCHORS) {
       const id = `door:${anchor.id}`;
-      this.nodes.set(id, { id, x: anchor.x, z: anchor.z });
+      this.nodes.set(id, { id, x: anchor.x, z: anchor.z, level: 'ground' });
       this.edges.set(id, []);
       for (const roomId of anchor.rooms) {
         const rid = `room:${roomId}`;
@@ -34,22 +43,41 @@ export class NavGraph {
         this.edges.get(rid)!.push(id);
       }
     }
-  }
-
-  roomAt(x: number, z: number): RoomDef | null {
-    for (const room of this.rooms) {
-      if (x >= room.x1 && x <= room.x2 && z >= room.z1 && z <= room.z2) return room;
+    for (const link of STAIR_LINKS) {
+      const gId = `stair:${link.id}:g`;
+      const oId = `stair:${link.id}:o`;
+      this.nodes.set(gId, { id: gId, x: link.ground.x, z: link.ground.z, level: 'ground' });
+      this.nodes.set(oId, { id: oId, x: link.other.x, z: link.other.z, level: link.other.level });
+      this.edges.set(gId, []);
+      this.edges.set(oId, []);
+      this.edges.get(gId)!.push(oId);
+      this.edges.get(oId)!.push(gId);
+      const gRoom = roomAtFloor(link.ground.x, link.ground.z, 'ground');
+      const oRoom = roomAtFloor(link.other.x, link.other.z, link.other.level);
+      if (gRoom) {
+        const rid = `room:${gRoom.id}`;
+        this.edges.get(gId)!.push(rid);
+        this.edges.get(rid)!.push(gId);
+      }
+      if (oRoom) {
+        const rid = `room:${oRoom.id}`;
+        this.edges.get(oId)!.push(rid);
+        this.edges.get(rid)!.push(oId);
+      }
     }
-    return null;
   }
 
-  nearestNode(x: number, z: number): string {
-    const room = this.roomAt(x, z);
+  roomAt(x: number, z: number, level: FloorId = 'ground'): RoomDef | null {
+    return roomAtFloor(x, z, level);
+  }
+
+  nearestNode(x: number, z: number, level: FloorId = 'ground'): string {
+    const room = this.roomAt(x, z, level);
     if (room) return `room:${room.id}`;
     let best = '';
     let bd = Infinity;
     for (const [id, node] of this.nodes) {
-      if (!id.startsWith('room:')) continue;
+      if (!id.startsWith('room:') || node.level !== level) continue;
       const d = Math.hypot(node.x - x, node.z - z);
       if (d < bd) {
         bd = d;
@@ -61,7 +89,7 @@ export class NavGraph {
 
   nodePos(id: string): THREE.Vector3 {
     const node = this.nodes.get(id);
-    return node ? new THREE.Vector3(node.x, 0, node.z) : new THREE.Vector3();
+    return node ? new THREE.Vector3(node.x, FLOOR_Y[node.level], node.z) : new THREE.Vector3();
   }
 
   path(from: string, to: string, blockedDoors: Set<string>): THREE.Vector3[] {

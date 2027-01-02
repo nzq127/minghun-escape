@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { config } from '../config';
-import { LIGHT_ANCHORS } from '../scene/layout';
+import { LIGHT_ANCHORS, type FloorId } from '../scene/layout';
 import type { Box } from '../scene/collision';
 
 export interface SoundEvent {
@@ -9,6 +9,7 @@ export interface SoundEvent {
   radius: number;
   kind: string;
   time: number;
+  level: FloorId;
 }
 
 export interface PlayerTarget {
@@ -16,6 +17,7 @@ export interface PlayerTarget {
   pos: THREE.Vector3;
   hidden: boolean;
   veiled: boolean;
+  level: FloorId;
 }
 
 function segIntersectsAABB(x1: number, z1: number, x2: number, z2: number, b: Box): boolean {
@@ -45,17 +47,20 @@ function segIntersectsAABB(x1: number, z1: number, x2: number, z2: number, b: Bo
 export class Perception {
   private events: SoundEvent[] = [];
 
-  emit(x: number, z: number, radius: number, kind: string, time: number): void {
-    this.events.push({ x, z, radius, kind, time });
+  emit(x: number, z: number, radius: number, kind: string, time: number, level: FloorId = 'ground'): void {
+    this.events.push({ x, z, radius, kind, time, level });
     if (this.events.length > 24) this.events.shift();
   }
 
-  hear(pos: THREE.Vector3, day: number, afterTime: number, now: number): SoundEvent | null {
-    const mul = 1 + config.bride.dayScaling.hearing * (day - 1);
+  hear(pos: THREE.Vector3, day: number, afterTime: number, now: number, level: FloorId = 'ground'): SoundEvent | null {
+    const form = config.bride.dayForms[day - 1] ?? config.bride.dayForms[config.bride.dayForms.length - 1];
+    const tier = config.difficulty.tiers[config.difficulty.tier];
+    const mul = (1 + config.bride.dayScaling.hearing * (day - 1)) * form.hearingMul * tier.hearing;
     this.events = this.events.filter((e) => now - e.time < 8);
     let best: SoundEvent | null = null;
     for (const e of this.events) {
       if (e.time <= afterTime) continue;
+      if (e.level !== level) continue;
       const d = Math.hypot(e.x - pos.x, e.z - pos.z);
       if (d <= e.radius * mul) {
         if (!best || e.time > best.time) best = e;
@@ -70,15 +75,21 @@ export class Perception {
     playerPos: THREE.Vector3,
     boxes: Box[],
     day: number,
+    level: FloorId = 'ground',
   ): boolean {
     const v = config.bride.vision;
-    const rangeMul = Math.max(0.5, 1 - config.bride.dayScaling.vision * (day - 1));
+    const form = config.bride.dayForms[day - 1] ?? config.bride.dayForms[config.bride.dayForms.length - 1];
+    if (form.visionMul <= 0) return false;
+    const tier = config.difficulty.tiers[config.difficulty.tier];
+    const rangeMul =
+      Math.max(0.5, 1 - config.bride.dayScaling.vision * (day - 1)) * form.visionMul * tier.vision;
     const dx = playerPos.x - bridePos.x;
     const dz = playerPos.z - bridePos.z;
     const dist = Math.hypot(dx, dz);
 
     let exposure = v.candleExposure;
     for (const a of LIGHT_ANCHORS) {
+      if ((a.level ?? 'ground') !== level) continue;
       const d = Math.hypot(a.x - playerPos.x, a.z - playerPos.z);
       const r = a.kind === 'fire' ? 9 : a.kind === 'candle' ? 7 : 10;
       exposure = Math.max(exposure, 1 - d / r);
@@ -105,12 +116,14 @@ export class Perception {
     players: PlayerTarget[],
     boxes: Box[],
     day: number,
+    level: FloorId = 'ground',
   ): PlayerTarget | null {
     let best: PlayerTarget | null = null;
     let bestDist = Infinity;
     for (const p of players) {
       if (p.hidden || p.veiled) continue;
-      if (this.canSee(bridePos, facing, p.pos, boxes, day)) {
+      if (p.level !== level) continue;
+      if (this.canSee(bridePos, facing, p.pos, boxes, day, level)) {
         const d = Math.hypot(p.pos.x - bridePos.x, p.pos.z - bridePos.z);
         if (d < bestDist) {
           bestDist = d;

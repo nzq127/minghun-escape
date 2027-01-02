@@ -1,5 +1,14 @@
 export type RoomType = 'room' | 'corridor' | 'courtyard' | 'passage' | 'porch';
 export type SideId = 'north' | 'south' | 'east' | 'west';
+export type FloorId = 'ground' | 'cellar' | 'attic';
+
+export const FLOOR_Y: Record<FloorId, number> = { ground: 0, cellar: -3.6, attic: 3.6 };
+
+export function floorFromY(y: number): FloorId {
+  if (y > 1.8) return 'attic';
+  if (y < -1.8) return 'cellar';
+  return 'ground';
+}
 
 export interface DoorAnchor {
   id: string;
@@ -20,6 +29,7 @@ export interface RoomDef {
   z2: number;
   floor: 'wood' | 'stone';
   ceiling: boolean;
+  level?: FloorId;
   sides: Record<SideId, string[]>;
 }
 
@@ -29,6 +39,7 @@ export interface InteractPoint {
   x: number;
   z: number;
   roomId: string;
+  level?: FloorId;
 }
 
 export interface ItemPlacement {
@@ -44,8 +55,10 @@ export interface LightAnchor {
   x: number;
   y: number;
   z: number;
-  kind: 'lantern' | 'candle' | 'fire';
+  kind: 'lantern' | 'candle' | 'fire' | 'skylight';
   scale?: number;
+  level?: FloorId;
+  noLight?: boolean;
 }
 
 export const WALL_H = 3.4;
@@ -68,7 +81,7 @@ export const ROOMS: RoomDef[] = [
   {
     id: 'xi_tang', name: '喜堂', type: 'room',
     x1: -8, x2: 8, z1: -18, z2: -8, floor: 'wood', ceiling: true,
-    sides: { north: [], south: ['d_corN_xi'], east: ['d_xi_e'], west: ['d_xi_w'] },
+    sides: { north: ['d_store_n'], south: ['d_corN_xi'], east: ['d_xi_e'], west: ['d_xi_w'] },
   },
   {
     id: 'corridor_w', name: '回廊·西', type: 'corridor',
@@ -87,12 +100,12 @@ export const ROOMS: RoomDef[] = [
   },
   {
     id: 'side_a', name: '厢房·甲', type: 'room',
-    x1: 8, x2: 16, z1: -6, z2: 2, floor: 'wood', ceiling: true,
+    x1: 8, x2: 16, z1: -6, z2: 2, floor: 'wood', ceiling: false,
     sides: { north: ['d_a_n'], south: ['d_a_b'], east: [], west: ['d_corE_a'] },
   },
   {
     id: 'side_b', name: '厢房·乙', type: 'room',
-    x1: 8, x2: 16, z1: 2, z2: 10, floor: 'wood', ceiling: true,
+    x1: 8, x2: 16, z1: 2, z2: 10, floor: 'wood', ceiling: false,
     sides: { north: ['d_a_b'], south: [], east: [], west: ['d_b_ci'] },
   },
   {
@@ -145,6 +158,34 @@ export const ROOMS: RoomDef[] = [
     x1: -3, x2: 3, z1: 22, z2: 25, floor: 'stone', ceiling: false,
     sides: { north: ['d_gate'], south: [], east: [], west: [] },
   },
+  {
+    id: 'cellar', name: '地窖', type: 'room',
+    x1: -17, x2: -9, z1: -4, z2: 4, floor: 'stone', ceiling: false,
+    level: 'cellar',
+    sides: { north: [], south: [], east: [], west: [] },
+  },
+  {
+    id: 'attic', name: '阁楼', type: 'room',
+    x1: 8, x2: 16, z1: -6, z2: 10, floor: 'wood', ceiling: false,
+    level: 'attic',
+    sides: { north: [], south: [], east: [], west: [] },
+  },
+  {
+    id: 'store_room', name: '偏房', type: 'room',
+    x1: -6, x2: 2, z1: -24, z2: -18, floor: 'wood', ceiling: true,
+    sides: { north: [], south: ['d_store_n'], east: [], west: [] },
+  },
+];
+
+export interface StairLink {
+  id: string;
+  ground: { x: number; z: number };
+  other: { level: FloorId; x: number; z: number };
+}
+
+export const STAIR_LINKS: StairLink[] = [
+  { id: 'stair_cellar', ground: { x: -16.2, z: 2.5 }, other: { level: 'cellar', x: -16.2, z: 2.5 } },
+  { id: 'stair_attic', ground: { x: 15.2, z: 0.6 }, other: { level: 'attic', x: 15.2, z: 0.6 } },
 ];
 
 export const DOOR_ANCHORS: DoorAnchor[] = [
@@ -169,6 +210,7 @@ export const DOOR_ANCHORS: DoorAnchor[] = [
   { id: 'd_link_nw_a_w', x: -10.8, z: -12, dir: 'z', rooms: ['link_nw_a', 'link_nw_b'] },
   { id: 'd_link_ne_a_e', x: 10.8, z: -12, dir: 'z', rooms: ['link_ne_a', 'link_ne_b'] },
   { id: 'd_gate', x: 0, z: 22, dir: 'x', rooms: ['gate_passage', 'porch'], width: 1.8 },
+  { id: 'd_store_n', x: -2, z: -18, dir: 'x', rooms: ['xi_tang', 'store_room'], width: 1.6 },
 ];
 
 export const INTERACT_POINTS: InteractPoint[] = [
@@ -176,6 +218,10 @@ export const INTERACT_POINTS: InteractPoint[] = [
   { id: 'p_basin', label: '灵堂火盆', x: -13, z: 0, roomId: 'ling_tang' },
   { id: 'p_cabinet', label: '祠堂铜锁木柜', x: 7.55, z: 14, roomId: 'ci_tang' },
   { id: 'p_gate', label: '大门', x: 0, z: 21.8, roomId: 'gate_passage' },
+  { id: 'p_well', label: '天井古井', x: -2.6, z: 2.6, roomId: 'courtyard' },
+  { id: 'p_hatch', label: '灵堂暗门', x: -16.2, z: 2.5, roomId: 'ling_tang' },
+  { id: 'p_threshold', label: '祠堂门槛', x: 0, z: 17.7, roomId: 'ci_tang' },
+  { id: 'p_store', label: '喜堂偏门', x: -2, z: -17.6, roomId: 'xi_tang' },
 ];
 
 export const ITEM_PLACEMENTS: ItemPlacement[] = [
@@ -189,6 +235,11 @@ export const ITEM_PLACEMENTS: ItemPlacement[] = [
   { itemId: 'red_veil', x: -4.6, y: 0.03, z: -10.4, rotY: 0.8, roomId: 'xi_tang' },
   { itemId: 'cinnabar_talisman', x: -16.4, y: 0.95, z: 0.3, rotY: 1.2, roomId: 'ling_tang' },
   { itemId: 'ink_line', x: -6.5, y: 0.02, z: 0.6, rotY: -0.5, roomId: 'corridor_w' },
+  { itemId: 'realgar', x: -4, y: 0.03, z: -21, rotY: 0.4, roomId: 'store_room' },
+  { itemId: 'frag_1', x: -14, y: -3.57, z: -1, rotY: 0.7, roomId: 'cellar' },
+  { itemId: 'frag_2', x: 10, y: 3.63, z: 5, rotY: -0.3, roomId: 'attic' },
+  { itemId: 'frag_3', x: 4.2, y: 0.03, z: -4.2, rotY: 1.1, roomId: 'courtyard' },
+  { itemId: 'frag_4', x: -1, y: 0.03, z: -22.5, rotY: 0.2, roomId: 'store_room' },
 ];
 
 export const NICHE_PLACEMENTS: ItemPlacement[] = [
@@ -204,13 +255,17 @@ export interface HideSpot {
   eyeHeight: number;
   roomId: string;
   requireCrouch: boolean;
+  level?: FloorId;
 }
 
 export const HIDE_SPOTS: HideSpot[] = [
   { id: 'bed_a', label: '床底', x: 14.6, z: -4.6, eyeHeight: 0.35, roomId: 'side_a', requireCrouch: true },
   { id: 'ward_a', label: '衣柜', x: 9.5, z: -5.45, eyeHeight: 1.2, roomId: 'side_a', requireCrouch: false },
   { id: 'ward_b', label: '衣柜', x: 12, z: 9.45, eyeHeight: 1.2, roomId: 'side_b', requireCrouch: false },
-  { id: 'screen', label: '屏风后', x: -12.6, z: -9.9, eyeHeight: 1.35, roomId: 'link_nw_b', requireCrouch: false },
+  { id: 'paper_pile', label: '纸扎堆后', x: -16.9, z: 11.0, eyeHeight: 0.5, roomId: 'zha_shop', requireCrouch: true },
+  { id: 'tablet_shelf', label: '牌位架后', x: -17.2, z: -1.7, eyeHeight: 0.5, roomId: 'ling_tang', requireCrouch: true },
+  { id: 'coffin_c', label: '棺形纸扎箱后', x: -11.5, z: -1.7, eyeHeight: 0.5, roomId: 'cellar', requireCrouch: true, level: 'cellar' },
+  { id: 'jar_c', label: '储物坛后', x: -16.0, z: -1.6, eyeHeight: 0.95, roomId: 'cellar', requireCrouch: false, level: 'cellar' },
 ];
 
 export const LIGHT_ANCHORS: LightAnchor[] = [
@@ -219,11 +274,21 @@ export const LIGHT_ANCHORS: LightAnchor[] = [
   { x: 0, y: 1.5, z: -16.9, kind: 'candle' },
   { x: -13, y: 1.0, z: 0, kind: 'fire' },
   { x: 0, y: 1.7, z: 15.2, kind: 'candle' },
-  { x: 0, y: 2.6, z: 20, kind: 'lantern', scale: 0.8 },
+  { x: 0, y: 2.6, z: 20, kind: 'lantern', scale: 0.8, noLight: true },
+  { x: -13, y: -2.1, z: 1.0, kind: 'candle', scale: 0.7, level: 'cellar' },
+  { x: 12, y: 6.2, z: 2, kind: 'skylight', level: 'attic' },
 ];
 
 export function roomAt(x: number, z: number): RoomDef | null {
   for (const room of ROOMS) {
+    if (x >= room.x1 && x <= room.x2 && z >= room.z1 && z <= room.z2) return room;
+  }
+  return null;
+}
+
+export function roomAtFloor(x: number, z: number, level: FloorId): RoomDef | null {
+  for (const room of ROOMS) {
+    if ((room.level ?? 'ground') !== level) continue;
     if (x >= room.x1 && x <= room.x2 && z >= room.z1 && z <= room.z2) return room;
   }
   return null;

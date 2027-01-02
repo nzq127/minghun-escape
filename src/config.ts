@@ -34,9 +34,10 @@ export const config = {
     lantern: { color: 0xff4a26, intensity: 20, distance: 15, flickerAmp: 0.07, flickerSpeed: 2.4 },
     candle: { color: 0xffa855, intensity: 14, distance: 11, flickerAmp: 0.2, flickerSpeed: 7 },
     fire: { color: 0xff7733, intensity: 24, distance: 14, flickerAmp: 0.28, flickerSpeed: 9 },
+    skylight: { color: 0x9fb6d8, intensity: 7, distance: 12, flickerAmp: 0.04, flickerSpeed: 1.1 },
   },
   interact: {
-    distance: 2.5,
+    distance: 2.8,
   },
   candle: {
     radius: 6.5,
@@ -51,7 +52,14 @@ export const config = {
     rotateWithPlayer: false,
   },
   days: {
-    total: 5,
+    total: 7,
+    lastSleepableDay: 6,
+  },
+  dayOne: {
+    lightBoost: 3.0,
+    ambientBoost: 5.0,
+    fogDensity: 0,
+    candleBoost: 1.6,
   },
   items: {
     veilDuration: 12,
@@ -66,6 +74,17 @@ export const config = {
     winZ: 22.6,
   },
   bride: {
+    activeFromDay: 2,
+    guardWindowSec: 60,
+    dayForms: [
+      { active: false, visionMul: 0, hearingMul: 0, speedMul: 0, footstepVolume: 0, lantern: false, blindfold: false, canChase: false },
+      { active: true, visionMul: 0, hearingMul: 0.8, speedMul: 0.85, footstepVolume: 0.8, lantern: false, blindfold: false, canChase: false },
+      { active: true, visionMul: 1, hearingMul: 1, speedMul: 1, footstepVolume: 1, lantern: false, blindfold: false, canChase: true },
+      { active: true, visionMul: 1.35, hearingMul: 1, speedMul: 0.9, footstepVolume: 1.6, lantern: true, blindfold: false, canChase: true },
+      { active: true, visionMul: 1, hearingMul: 1, speedMul: 1, footstepVolume: 1, lantern: false, blindfold: false, canChase: true },
+      { active: true, visionMul: 1, hearingMul: 1.5, speedMul: 1.05, footstepVolume: 1, lantern: false, blindfold: false, canChase: true },
+      { active: true, visionMul: 0.15, hearingMul: 2.0, speedMul: 1.2, footstepVolume: 1, lantern: false, blindfold: true, canChase: true },
+    ],
     patrolSpeed: 1.7,
     alertSpeed: 2.3,
     chaseSpeed: 3.1,
@@ -104,6 +123,10 @@ export const config = {
     threatDim: 0.55,
     heartbeatMin: 1.1,
     heartbeatMax: 0.45,
+    rustleMin: 14,
+    rustleMax: 30,
+    crackleMin: 4,
+    crackleMax: 9,
   },
   net: {
     signaling: {
@@ -139,6 +162,17 @@ export const config = {
       correctionLerp: 8,
       brideLerp: 10,
       remoteHideSense: true,
+    },
+  },
+  puzzle: {
+    code: '3812',
+  },
+  difficulty: {
+    tier: 'normal' as 'easy' | 'normal' | 'hard',
+    tiers: {
+      easy: { hearing: 0.8, speed: 0.85, vision: 0.85 },
+      normal: { hearing: 1, speed: 1, vision: 1 },
+      hard: { hearing: 1.25, speed: 1.15, vision: 1.2 },
     },
   },
   victory: {

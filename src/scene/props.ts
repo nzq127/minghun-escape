@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { Box } from './collision';
 import type { MatLib } from './materials';
+import type { FloorId } from './layout';
 
 export interface PropCtx {
   scene: THREE.Scene;
   boxes: Box[];
   m: MatLib;
+  floor?: FloorId;
 }
 
 export function solidBox(
@@ -21,7 +23,13 @@ export function solidBox(
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   mesh.position.set(x, y, z);
   ctx.scene.add(mesh);
-  ctx.boxes.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  ctx.boxes.push({
+    minX: x - w / 2,
+    maxX: x + w / 2,
+    minZ: z - d / 2,
+    maxZ: z + d / 2,
+    level: ctx.floor ?? 'ground',
+  });
   return mesh;
 }
 
@@ -63,6 +71,26 @@ export function lantern(ctx: PropCtx, x: number, y: number, z: number, s = 1): v
   g.add(tassel);
   g.position.set(x, y, z);
   ctx.scene.add(g);
+}
+
+export function well(ctx: PropCtx, x: number, z: number): void {
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.85, 0.55, 14), ctx.m.stone);
+  ring.position.set(x, 0.275, z);
+  ctx.scene.add(ring);
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(0.62, 14),
+    new THREE.MeshBasicMaterial({ color: 0x05070c }),
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(x, 0.42, z);
+  ctx.scene.add(water);
+  ctx.boxes.push({
+    minX: x - 0.85,
+    maxX: x + 0.85,
+    minZ: z - 0.85,
+    maxZ: z + 0.85,
+    level: ctx.floor ?? 'ground',
+  });
 }
 
 export function candle(ctx: PropCtx, x: number, y: number, z: number): void {
@@ -118,7 +146,7 @@ function rotatedBox(ctx: PropCtx, cx: number, cz: number, w: number, d: number, 
   const s = Math.abs(Math.sin(ang));
   const hw = (w * c + d * s) / 2;
   const hd = (w * s + d * c) / 2;
-  ctx.boxes.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd });
+  ctx.boxes.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd, level: ctx.floor ?? 'ground' });
 }
 
 export function screen(ctx: PropCtx, cx: number, cz: number): THREE.Mesh[] {
@@ -168,10 +196,10 @@ export function fireBasin(ctx: PropCtx, x: number, z: number): THREE.Mesh {
   return bowl;
 }
 
-export function tabletShelf(ctx: PropCtx, x: number, z: number, alongZ: boolean): void {
+export function tabletShelf(ctx: PropCtx, x: number, z: number, alongZ: boolean): THREE.Mesh {
   const w = alongZ ? 0.35 : 2.2;
   const d = alongZ ? 2.2 : 0.35;
-  solidBox(ctx, ctx.m.woodDark, w, 1.9, d, x, 0.95, z);
+  const shelf = solidBox(ctx, ctx.m.woodDark, w, 1.9, d, x, 0.95, z);
   const cols = 7;
   for (let row = 0; row < 2; row++) {
     for (let i = 0; i < cols; i++) {
@@ -183,16 +211,32 @@ export function tabletShelf(ctx: PropCtx, x: number, z: number, alongZ: boolean)
       }
     }
   }
+  return shelf;
 }
 
-export function paperFigure(ctx: PropCtx, x: number, z: number, rotY: number): void {
-  decoBox(ctx, ctx.m.paperWhite, 0.3, 0.5, 0.2, x, 0.3, z, rotY);
+export function paperFigure(ctx: PropCtx, x: number, z: number, rotY: number): THREE.Group {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.rotation.y = rotY;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.2), ctx.m.paperWhite);
+  body.position.y = 0.3;
+  group.add(body);
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 0.66;
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), ctx.m.paperWhite);
-  head.position.set(x, 0.66, z);
-  ctx.scene.add(head);
+  headGroup.add(head);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.014, 0.012), ctx.m.blackLine);
+    eye.position.set(s * 0.045, 0.02, 0.112);
+    headGroup.add(eye);
+  }
   const hat = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.18, 10), ctx.m.woodDark);
-  hat.position.set(x, 0.82, z);
-  ctx.scene.add(hat);
+  hat.position.y = 0.16;
+  headGroup.add(hat);
+  group.add(headGroup);
+  group.userData.head = headGroup;
+  ctx.scene.add(group);
+  return group;
 }
 
 export function crate(ctx: PropCtx, x: number, z: number, s: number): void {
@@ -215,7 +259,7 @@ export function curtain(ctx: PropCtx, x: number, y: number, z: number, w: number
   ctx.scene.add(rod);
 }
 
-export function plaque(ctx: PropCtx, mat: THREE.Material, w: number, h: number, x: number, y: number, z: number, facingSouth: boolean): void {
+export function plaque(ctx: PropCtx, mat: THREE.Material, w: number, h: number, x: number, y: number, z: number, facingSouth: boolean): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   mesh.position.set(x, y, z);
   if (facingSouth) mesh.rotation.y = Math.PI;
@@ -223,6 +267,7 @@ export function plaque(ctx: PropCtx, mat: THREE.Material, w: number, h: number, 
   const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.06), ctx.m.woodDark);
   frame.position.set(x, y, z + (facingSouth ? -0.04 : 0.04));
   ctx.scene.add(frame);
+  return mesh;
 }
 
 export function paperMoneyScatter(ctx: PropCtx, spots: [number, number][]): void {
@@ -281,12 +326,15 @@ export function mainGate(ctx: PropCtx, x: number, z: number): GateRef {
   rope.position.set(x, 1.6, z + 0.1);
   ctx.scene.add(rope);
 
-  const collider: Box = { minX: x - 1.0, maxX: x + 1.0, minZ: z - 0.12, maxZ: z + 0.12 };
+  const collider: Box = { minX: x - 1.0, maxX: x + 1.0, minZ: z - 0.12, maxZ: z + 0.12, level: 'ground' };
   ctx.boxes.push(collider);
   return { collider, rope, talismans, panelL: pivotL, panelR: pivotR };
 }
 
-export function latticePanel(ctx: PropCtx, x: number, y: number, z: number, rotY: number): void {
+export function latticePanel(ctx: PropCtx, x: number, y: number, z: number, rotY: number): THREE.Mesh {
   const mesh = decoBox(ctx, ctx.m.latticePanel, 0.85, 2.1, 0.05, x, y, z, rotY);
   mesh.rotation.x = -0.1;
+  mesh.userData.baseRot = rotY;
+  mesh.userData.openTarget = 0;
+  return mesh;
 }

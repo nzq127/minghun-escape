@@ -12,6 +12,7 @@ export class HUD {
   private fadeEl: HTMLElement;
   private barFill: HTMLElement;
   private escapeEl: HTMLElement;
+  private codeEl: HTMLElement;
   private lastZone = '';
   private toastTimer = 0;
 
@@ -72,6 +73,22 @@ export class HUD {
     this.escapeEl = document.createElement('div');
     this.escapeEl.className = 'escape-progress hidden';
     root.appendChild(this.escapeEl);
+
+    this.codeEl = document.createElement('div');
+    this.codeEl.className = 'code-panel hidden';
+    this.codeEl.style.cssText =
+      'position:fixed;left:50%;top:58%;transform:translateX(-50%);background:rgba(20,12,10,0.92);border:1px solid rgba(216,196,150,0.5);color:#e8d8b8;padding:10px 22px;font-size:18px;letter-spacing:4px;z-index:40;';
+    root.appendChild(this.codeEl);
+  }
+
+  setCodeHint(text: string | null): void {
+    if (text === null) {
+      this.codeEl.classList.add('hidden');
+      this.codeEl.textContent = '';
+    } else {
+      this.codeEl.textContent = text;
+      this.codeEl.classList.remove('hidden');
+    }
   }
 
   show(): void {
@@ -125,6 +142,10 @@ export class HUD {
     } else {
       this.promptEl.classList.add('hidden');
     }
+  }
+
+  setCrosshair(on: boolean): void {
+    this.crosshairEl.classList.toggle('hidden', !on);
   }
 
   setHeart(ratio: number | null): void {
